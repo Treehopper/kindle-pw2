@@ -21,6 +21,7 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Step 7: Open books in KOReader by default](#step-7-open-books-in-koreader-by-default)
   - [Step 8: Weather screensaver](#step-8-weather-screensaver)
   - [Step 9: Books and dictionaries from Dropbox](#step-9-books-and-dictionaries-from-dropbox)
+  - [Step 10: Character dictionaries and tappable names](#step-10-character-dictionaries-and-tappable-names)
   - [Later](#later)
 - [Automation](#automation)
 - [Manual steps on the Kindle](#manual-steps-on-the-kindle)
@@ -220,9 +221,22 @@ Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books f
 - **Books** are only added or updated, never deleted. **Dictionaries are mirrored:** what the sync installed is updated when it changes in Dropbox (detected by Dropbox's `rev`) and removed when it disappears from Dropbox. Other dictionaries are never touched. Log: `dropbox/sync.log`
 - **Generating your own dictionaries:** folder layout, sync rules and the StarDict format KOReader expects are in [docs/DICTIONARIES.md](docs/DICTIONARIES.md)
 
+### Step 10: Character dictionaries and tappable names
+For a book, a list of characters (name, spelling variants, short description) becomes both a KOReader dictionary and links in the book itself:
+- [`tools/make_stardict.py`](tools/make_stardict.py) `entries.json out_dir basename "Bookname" en-en` builds a StarDict dictionary with HTML entries. Every variant, plus its possessive (`Fischig's`, `Fischig’s`), is a synonym, so a long-press on any form finds the entry.
+- [`tools/link_names.py`](tools/link_names.py) `in.epub entries.json out.epub` turns every occurrence of a name in the text into a link to a short entry in an appended, non-linear `characters.xhtml`.
+  - The links are footnote references (`epub:type="noteref"` → `epub:type="footnote"`), so KOReader shows the entry as a **popup**.
+  - The links look like normal text.
+  - Headings and existing links are left alone.
+- **Shared names** (e.g. a surname used by father and daughter) go into `"ambiguous"`; `"switch_at"` fixes the meaning from a given spine position on.
+- **KOReader setting:** tap the top edge → ⚙ → **Links → "Show footnotes in popup"** must be on (it's off by default). Otherwise a tap jumps to the appendix.
+- **Delivery:** upload the dictionary folder to `Wörterbücher/` and the linked EPUB to the Dropbox app folder; the Kindle sync does the rest. Re-uploading a book under the same name keeps its KOReader reading progress (same file name, same `.sdr`), although the exact position may shift slightly.
+- **Writing descriptions without spoilers:** take looks and role only from the passage where a character is introduced, and leave out anything that changes later.
+- **Mac-side uploads** need a second Dropbox token with `files.content.write`. It stays on the Mac (`~/.config/kindle-dropbox/`); the Kindle keeps its read-only token.
+- The character data itself stays out of the repo (`work/`), because it's derived from the book.
+
 ### Later
 - Calendar via an ICS link on the screensaver
-- Custom dictionaries for characters and places in specific books
 
 ## Automation
 
@@ -287,6 +301,7 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 | `weather/render.py`, `weather/fonts/` | renders the weather image (runs on GitHub Actions) | – |
 | `.github/workflows/weather.yml` | hourly render + GitHub Pages deploy | – |
 | `docs/DICTIONARIES.md` | folder layout and StarDict format for generated dictionaries | – |
+| `tools/make_stardict.py`, `tools/link_names.py` | build a character dictionary and tappable names in an EPUB | – |
 | `work/` (ignored) | downloads, extracted packages, file lists of the Kindle | – |
 
 ## Day-to-day use
