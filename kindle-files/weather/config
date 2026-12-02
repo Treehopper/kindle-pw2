@@ -1,0 +1,17 @@
+# Weather screensaver settings. Edit on the Kindle USB drive: weather/config
+# Changes apply the next time the Kindle goes to sleep (no restart needed).
+
+# Image to show while the Kindle sleeps
+URL="https://www.hohenegger.eu/kindle-pw2/weather.png"
+
+# How often the sleeping Kindle wakes up to download a new image, in minutes.
+# Lower = fresher weather, more battery use. 0 = never wake up
+# (the image is then only refreshed each time the Kindle goes to sleep).
+INTERVAL_MIN=180
+
+# Quiet hours: no wake-ups between these hours (24h clock). Same value = no quiet hours.
+QUIET_FROM=23
+QUIET_TO=5
+
+# Seconds to wait for Wi-Fi after waking up
+WIFI_WAIT=45

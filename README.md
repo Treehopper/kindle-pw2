@@ -52,7 +52,7 @@ Jailbroken on 2026-12-02. Installed and tested:
 | KOReader autostart + library shortcut | this repo (`kindle-files/`) | |
 | Weather image | this repo (`weather/`), rendered hourly by GitHub Actions | Open-Meteo, DWD via Bright Sky |
 
-Next up: show the weather image as the Kindle's sleep screen.
+Next up: measure battery life with the weather screensaver.
 
 ## Goals
 
@@ -165,7 +165,16 @@ The stock UI can't change its default reader, so there are two helpers:
 - [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`
 - GitHub turns off scheduled workflows after 60 days without repo activity. The keepalive step prevents that.
 - Test locally: `pip install pillow && python weather/render.py weather.png`
-- Kindle side: not done yet. The plan is a small script that shows the image when the Kindle goes to sleep and wakes it every few hours to download a new one.
+- **Kindle side:** [`kindle-files/weather/weather.sh`](kindle-files/weather/weather.sh) goes into `weather/` on the USB drive, and [`kindle-files/etc-upstart/weather-screensaver.conf`](kindle-files/etc-upstart/weather-screensaver.conf) into `/etc/upstart/`
+  - Listens for power events (`lipc-wait-event`). When the Kindle goes to sleep, it draws `weather.png` over the stock sleep screen with `eips`.
+  - Before deep sleep it sets an RTC wake-up (`rtcWakeup`). On wake-up it waits for Wi-Fi, downloads the image, redraws it, and lets the Kindle sleep again.
+  - It doesn't wake up in Airplane mode or during quiet hours
+  - Log: `weather/weather.log` on the USB drive
+- **Changing the frequency:** edit [`weather/config`](kindle-files/weather/config) on the USB drive. It takes effect the next time the Kindle goes to sleep, no restart needed.
+  - `INTERVAL_MIN`: minutes between wake-ups (default 180). Lower means fresher weather and more battery use. `0` means never wake up; the image is then only refreshed when the Kindle goes to sleep.
+  - `QUIET_FROM` / `QUIET_TO`: no wake-ups during these hours (default 23–5)
+  - `URL`: the image to show
+- **Turn off:** create an empty file `weather/DISABLED` on the USB drive and restart. **Remove completely:** delete the `.conf` file over SSH.
 
 ### Later
 - Calendar via an ICS link on the screensaver
