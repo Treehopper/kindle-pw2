@@ -1,0 +1,5 @@
+# Copy to dropbox/config on the Kindle USB drive and fill in. Keep it private (never commit it).
+APP_KEY="your-dropbox-app-key"
+REFRESH_TOKEN="your-refresh-token"
+# Optional: file types to download
+# EXTS="epub pdf mobi azw fb2 txt cbz djvu"

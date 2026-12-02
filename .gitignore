@@ -11,3 +11,14 @@ site/
 weather.png
 .DS_Store
 __pycache__/
+
+# Dropbox token for the Kindle sync
+kindle-files/dropbox/config
+# never commit Kindle runtime files, tokens, keys or downloaded packages
+*.log
+.last_download
+*_ecdsa*
+*.bin
+*.zip
+*.tar.xz
+*.zst

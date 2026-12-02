@@ -17,6 +17,7 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Step 6: Dictionaries](#step-6-dictionaries)
   - [Step 7: Open books in KOReader by default](#step-7-open-books-in-koreader-by-default)
   - [Step 8: Weather screensaver](#step-8-weather-screensaver)
+  - [Step 9: Books and dictionaries from Dropbox](#step-9-books-and-dictionaries-from-dropbox)
   - [Later](#later)
 - [Automation](#automation)
 - [Manual steps on the Kindle](#manual-steps-on-the-kindle)
@@ -154,6 +155,7 @@ The stock UI can't change its default reader, so there are two helpers:
   - Turn off without SSH: create an empty file `koreader/NO_AUTOSTART` on the USB drive
   - Remove: delete the `.conf` file over SSH
 - Books from Amazon (KFX/DRM) still only open in the stock reader
+- **KOReader can't open AZW3/KF8 files at all, DRM or not.** It only reads the older AZW/MOBI 7. Use EPUBs instead: see [Step 9](#step-9-books-and-dictionaries-from-dropbox).
 
 ### Step 8: Weather screensaver
 - [`weather/render.py`](weather/render.py) draws a 758×1024 grayscale PNG:
@@ -181,6 +183,19 @@ The stock UI can't change its default reader, so there are two helpers:
   - `QUIET_FROM` / `QUIET_TO`: no wake-ups during these hours (default 23–5)
   - `URL`: the image to show
 - **Turn off:** create an empty file `weather/DISABLED` on the USB drive and restart. **Remove completely:** delete the `.conf` file over SSH.
+
+### Step 9: Books and dictionaries from Dropbox
+Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books for KOReader come from Dropbox instead and stay EPUB.
+- **Dropbox app:** create one at https://www.dropbox.com/developers/apps with **Scoped access → App folder** and the permissions `files.metadata.read` and `files.content.read`. The Kindle can then only read `Dropbox/Apps/<app name>/`.
+- **Login:** PKCE, so only the app key is needed and no app secret. Open `https://www.dropbox.com/oauth2/authorize?client_id=<APP_KEY>&response_type=code&token_access_type=offline&code_challenge=<S256 challenge>&code_challenge_method=S256`, then exchange the code at `https://api.dropboxapi.com/oauth2/token` together with `code_verifier` for a refresh token.
+- **On the Kindle:** [`kindle-files/dropbox/sync.sh`](kindle-files/dropbox/sync.sh) goes into `dropbox/`, together with a `dropbox/config` holding `APP_KEY` and `REFRESH_TOKEN` (see [`config.example`](kindle-files/dropbox/config.example)). **That file is private and is never committed.** It needs `jq` from USBNetwork.
+- **Where things go:**
+  - books (`epub pdf mobi azw fb2 txt cbz djvu`) → `documents/Dropbox/`. The stock UI on the PW2 ignores EPUBs, so there are no duplicates there.
+  - everything under `Wörterbücher/` (or `dictionaries/`) → `koreader/data/dict/`. `.zip`, `.tar.gz`, `.tgz` and `.tar.bz2` are unpacked into their own folder, once per version. KOReader loads new dictionaries the next time it starts.
+- **When it syncs:**
+  - automatically with every weather refresh, i.e. after each timed wake-up and whenever the Kindle goes to sleep with Wi-Fi on
+  - manually with the library entry "Dropbox Sync" ([`Dropbox-Sync.sh`](kindle-files/documents/Dropbox-Sync.sh)), which shows the result at the bottom of the screen
+- It only downloads and never deletes anything on the Kindle. Log: `dropbox/sync.log`
 
 ### Later
 - Calendar via an ICS link on the screensaver
