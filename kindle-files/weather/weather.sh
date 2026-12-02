@@ -79,21 +79,33 @@ next_wakeup() {
 	echo $s
 }
 
-# runs in the background after a timed wake-up, so the main loop can keep the Kindle awake
+wpa_connected() { wpa_cli -i wlan0 status 2>/dev/null | grep -q "^wpa_state=COMPLETED"; }
+
+# Runs in the background after a timed wake-up, so the main loop can keep the Kindle awake.
+# While the Kindle sleeps, its Wi-Fi daemon won't connect on its own, so we do it by hand:
+# wpa_supplicant reconnect -> DHCP (with default route) -> download -> undo everything.
 refresh() {
 	touch "$BUSY"
+	manual=0
 	if ! wifi_up; then
-		lipc-set-prop com.lab126.wifid enable 1 2>/dev/null
-		lipc-set-prop com.lab126.cmd ensureConnection "wifi" 2>/dev/null
+		wpa_cli -i wlan0 reconnect >/dev/null 2>&1
+		i=0
+		while [ $i -lt "$WIFI_WAIT" ] && ! wpa_connected; do sleep 1; i=$((i + 1)); done
+		if wpa_connected && busybox udhcpc -i wlan0 -q -n -t 5 -T 3 -s "$DIR/udhcpc.sh" >/dev/null 2>&1; then
+			manual=1; log "Wi-Fi after ${i}s"
+		else
+			log "no Wi-Fi after ${i}s"
+		fi
 	fi
-	i=0
-	while [ $i -lt "$WIFI_WAIT" ] && ! wifi_up; do sleep 1; i=$((i + 1)); done
-	if wifi_up; then
-		log "Wi-Fi after ${i}s"
+	if wifi_up || [ $manual -eq 1 ]; then
 		if download; then draw; else draw "kein Download"; fi
 	else
-		log "no Wi-Fi after ${i}s"
 		draw "kein WLAN"
+	fi
+	if [ $manual -eq 1 ]; then
+		route del default dev wlan0 2>/dev/null
+		ifconfig wlan0 0.0.0.0 2>/dev/null
+		wpa_cli -i wlan0 disconnect >/dev/null 2>&1
 	fi
 	rm -f "$BUSY"
 }
@@ -118,9 +130,13 @@ while read -r event rest; do
 				lipc-set-prop -i com.lab126.powerd deferSuspend 10 2>>"$LOG"
 				continue
 			fi
-			if [ "$INTERVAL_MIN" -gt 0 ] 2>/dev/null && [ ! -f "$ARMED" ]; then
+			# powerd forgets rtcWakeup between suspend attempts, so set it on every readyToSuspend
+			# (they come every ~5 s); only log the first one per sleep
+			if [ "$INTERVAL_MIN" -gt 0 ] 2>/dev/null; then
 				s=$(next_wakeup)
-				lipc-set-prop -i com.lab126.powerd rtcWakeup "$s" && touch "$ARMED" && log "next wake-up in $((s / 60)) min"
+				if lipc-set-prop -i com.lab126.powerd rtcWakeup "$s" && [ ! -f "$ARMED" ]; then
+					touch "$ARMED"; log "next wake-up in $((s / 60)) min"
+				fi
 			fi
 			;;
 		wakeupFromSuspend)

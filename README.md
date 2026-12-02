@@ -166,11 +166,14 @@ The stock UI can't change its default reader, so there are two helpers:
 - [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`
 - GitHub turns off scheduled workflows after 60 days without repo activity. The keepalive step prevents that.
 - Test locally: `pip install pillow && python weather/render.py weather.png`
-- **Kindle side:** [`kindle-files/weather/weather.sh`](kindle-files/weather/weather.sh) goes into `weather/` on the USB drive, and [`kindle-files/etc-upstart/weather-screensaver.conf`](kindle-files/etc-upstart/weather-screensaver.conf) into `/etc/upstart/`
+- **Kindle side:** [`kindle-files/weather/weather.sh`](kindle-files/weather/weather.sh), `udhcpc.sh` and `config` go into `weather/` on the USB drive, and [`kindle-files/etc-upstart/weather-screensaver.conf`](kindle-files/etc-upstart/weather-screensaver.conf) into `/etc/upstart/`
   - Listens for power events (`lipc-wait-event`). When the Kindle goes to sleep, it draws `weather.png` over the stock sleep screen with `eips`.
   - Before deep sleep it sets an RTC wake-up (`rtcWakeup`). On wake-up it waits for Wi-Fi, downloads the image, redraws it, and lets the Kindle sleep again.
   - It doesn't wake up in Airplane mode or during quiet hours
   - After a timed wake-up the refresh runs in the background, and the script answers each `readyToSuspend` with `deferSuspend` (as an integer, `lipc-set-prop -i`) until it's done. `deferSuspend` is rejected in the screensaver state, which is why this can't be done up front.
+  - `rtcWakeup` has to be set again on **every** `readyToSuspend`. Otherwise powerd replaces it with its own alarm (about 24 h) at the moment of suspend.
+  - While the Kindle sleeps, its Wi-Fi daemon won't connect (`ensureConnection` and `wifid enable` are ignored). So the script connects by hand: `wpa_cli reconnect`, then `busybox udhcpc` with [`udhcpc.sh`](kindle-files/weather/udhcpc.sh), which also sets the default route that the stock DHCP script leaves out. After the download it undoes all of this (`wpa_cli disconnect`), and the stock Wi-Fi reconnects normally when the Kindle wakes.
+  - Measured: Wi-Fi after 1 s, the whole refresh about 3 s
   - A status line at the bottom ("Abgerufen 19:42 Uhr · Akku 91 %") is drawn on the Kindle with FBInk. It shows when the image was last downloaded and the battery level, which helps when choosing the interval.
   - Log: `weather/weather.log` on the USB drive
 - **Changing the frequency:** edit [`weather/config`](kindle-files/weather/config) on the USB drive. It takes effect the next time the Kindle goes to sleep, no restart needed.
