@@ -1,16 +1,20 @@
 #!/bin/sh
-# One-way Dropbox -> Kindle sync for KOReader books and dictionaries.
-# - Books (epub, pdf, ...) from the Dropbox app folder go to documents/Dropbox/
-# - Everything under Wörterbücher/ (or dictionaries/) goes to koreader/data/dict/;
-#   .zip/.tar.gz/.tgz/.tar.bz2 archives there are unpacked into their own folder.
-# Never deletes anything on the Kindle.
-# Settings and token: dropbox/config on the USB drive (not in the repo).
+# Dropbox -> Kindle sync for KOReader books and dictionaries (see README, step 9).
+# - Books (epub, pdf, ...) from the Dropbox app folder go to documents/Dropbox/.
+#   They are only ever added or updated, never deleted.
+# - Everything under Wörterbücher/ (or dictionaries/) goes to koreader/data/dict/ and is MIRRORED:
+#   files and archives this script installed are updated when they change in Dropbox and removed
+#   when they disappear from Dropbox. Dictionaries installed any other way are never touched.
+#   .zip/.tar.gz/.tgz/.tar.bz2 archives are unpacked into dict/<archive name>/.
+# Changes are detected by Dropbox's file revision (rev), not by size.
+# Settings and token: dropbox/config on the USB drive (private, not in the repo).
 # Usage: sync.sh [--quiet]   (without --quiet it shows the result at the bottom of the screen)
 
 DIR=${DROPBOX_DIR:-/mnt/us/dropbox}
 DEST=${DROPBOX_DEST:-/mnt/us/documents/Dropbox}
 DICT=${DROPBOX_DICT:-/mnt/us/koreader/data/dict}
 CACHE=$DIR/cache
+STATE=$DIR/state.tsv   # kind<TAB>rev<TAB>local target   (kind: book | dictfile | dictarchive)
 EXTS="epub pdf mobi azw fb2 txt cbz djvu"
 LOG=$DIR/sync.log
 LOCK=/tmp/dropbox-sync.lock
@@ -18,6 +22,7 @@ JQ=${JQ:-/mnt/us/usbnet/bin/jq}
 FBINK=/mnt/us/libkh/bin/fbink
 [ -f "$DIR/config" ] && . "$DIR/config"
 QUIET=0; [ "$1" = "--quiet" ] && QUIET=1
+TAB=$(printf '\t')
 
 log() {
 	[ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 50000 ] && mv -f "$LOG" "$LOG.old"
@@ -48,12 +53,14 @@ api() { # api <endpoint> <json body>
 		-H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d "$2" 2>>"$LOG"
 }
 
-# list all files (recursive, with paging) as: id<TAB>size<TAB>path<TAB>lowercase path
+# list all files (recursive, with paging) as: id<TAB>size<TAB>rev<TAB>path<TAB>lowercase path
 LIST=/tmp/dbx.$$.list
+: > "$LIST"
+listed=0
 page=$(api files/list_folder '{"path":"","recursive":true}') || { say "Dropbox: Fehler beim Auflisten"; exit 1; }
 while :; do
-	echo "$page" | "$JQ" -r '.entries[] | select(.[".tag"]=="file") | [.id, (.size|tostring), .path_display, .path_lower] | @tsv' >> "$LIST"
-	[ "$(echo "$page" | "$JQ" -r '.has_more')" = "true" ] || break
+	echo "$page" | "$JQ" -r '.entries[] | select(.[".tag"]=="file") | [.id, (.size|tostring), .rev, .path_display, .path_lower] | @tsv' >> "$LIST" || break
+	if [ "$(echo "$page" | "$JQ" -r '.has_more')" != "true" ]; then listed=1; break; fi
 	cursor=$(echo "$page" | "$JQ" -r '.cursor')
 	page=$(api files/list_folder/continue "{\"cursor\":\"$cursor\"}") || break
 done
@@ -67,7 +74,6 @@ fetch() { # fetch <id> <size> <target file>
 	fi
 	rm -f "$3.part"; return 1
 }
-same_size() { [ -f "$1" ] && [ "$(wc -c < "$1")" -eq "$2" ]; }
 
 unpack() { # unpack <archive> <target dir>
 	mkdir -p "$2"
@@ -79,27 +85,50 @@ unpack() { # unpack <archive> <target dir>
 	esac
 }
 
-new=0; dicts=0; failed=0
-TAB=$(printf '\t')
-while IFS="$TAB" read -r id size path lower; do
+[ -f "$STATE" ] || : > "$STATE"
+state_rev() { awk -F"$TAB" -v t="$1" '$3==t {print $2}' "$STATE" | tail -1; }
+state_set() { # state_set <kind> <rev> <target>
+	awk -F"$TAB" -v t="$3" '$3!=t' "$STATE" > "$STATE.tmp"
+	printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$STATE.tmp"
+	mv -f "$STATE.tmp" "$STATE"
+}
+state_del() { awk -F"$TAB" -v t="$1" '$3!=t' "$STATE" > "$STATE.tmp"; mv -f "$STATE.tmp" "$STATE"; }
+
+SEEN=/tmp/dbx.$$.seen
+: > "$SEEN"
+new=0; dicts=0; removed=0; failed=0
+
+while IFS="$TAB" read -r id size rev path lower; do
 	[ -n "$id" ] || continue
 	case "$lower" in
 	/wörterbücher/*|/woerterbuecher/*|/dictionaries/*)
 		rel=${path#/*/}
 		case "$lower" in
 		*.zip|*.tar.gz|*.tgz|*.tar.bz2)
-			cached="$CACHE/$rel"
-			same_size "$cached" "$size" && continue
 			name=$(basename "$rel"); name=${name%.zip}; name=${name%.tgz}; name=${name%.tar.gz}; name=${name%.tar.bz2}
-			if fetch "$id" "$size" "$cached" && unpack "$cached" "$DICT/$name"; then
-				dicts=$((dicts + 1)); log "dictionary unpacked: $rel"
+			target="$DICT/$(dirname "$rel" | sed 's|^\.$||; s|$|/|; s|^/$||')$name"
+			echo "$target" >> "$SEEN"
+			[ "$(state_rev "$target")" = "$rev" ] && [ -d "$target" ] && continue
+			cached="$CACHE/$(basename "$rel")"
+			if fetch "$id" "$size" "$cached"; then
+				# replace the previous version completely, but only if this script created it
+				[ -n "$(state_rev "$target")" ] && rm -rf "$target"
+				if unpack "$cached" "$target"; then
+					state_set dictarchive "$rev" "$target"; dicts=$((dicts + 1)); log "dictionary unpacked: $rel -> $target"
+				else
+					failed=$((failed + 1)); log "failed to unpack $rel"
+				fi
 			else
-				failed=$((failed + 1)); rm -f "$cached"; log "failed dictionary $rel"
+				failed=$((failed + 1)); log "failed $rel"
 			fi
+			rm -f "$cached"
 			;;
 		*)
-			same_size "$DICT/$rel" "$size" && continue
-			if fetch "$id" "$size" "$DICT/$rel"; then dicts=$((dicts + 1)); log "dictionary file: $rel"
+			target="$DICT/$rel"
+			echo "$target" >> "$SEEN"
+			[ "$(state_rev "$target")" = "$rev" ] && [ -f "$target" ] && continue
+			if fetch "$id" "$size" "$target"; then
+				state_set dictfile "$rev" "$target"; dicts=$((dicts + 1)); log "dictionary file: $rel"
 			else failed=$((failed + 1)); log "failed $rel"; fi
 			;;
 		esac
@@ -107,16 +136,37 @@ while IFS="$TAB" read -r id size path lower; do
 	*)
 		ext=${lower##*.}
 		case " $EXTS " in *" $ext "*) ;; *) continue ;; esac
-		same_size "$DEST$path" "$size" && continue
-		if fetch "$id" "$size" "$DEST$path"; then new=$((new + 1)); log "downloaded $path"
+		target="$DEST$path"
+		[ "$(state_rev "$target")" = "$rev" ] && [ -f "$target" ] && continue
+		# books that were copied by an older version of this script (no rev yet): keep if same size
+		if [ -z "$(state_rev "$target")" ] && [ -f "$target" ] && [ "$(wc -c < "$target")" -eq "$size" ]; then
+			state_set book "$rev" "$target"; continue
+		fi
+		if fetch "$id" "$size" "$target"; then
+			state_set book "$rev" "$target"; new=$((new + 1)); log "downloaded $path"
 		else failed=$((failed + 1)); log "failed $path"; fi
 		;;
 	esac
 done < "$LIST"
 
+# mirror dictionaries: remove what this script installed and is no longer in Dropbox
+# (only after a complete listing, so a network error never deletes anything)
+if [ $listed -eq 1 ]; then
+	awk -F"$TAB" '$1=="dictfile" || $1=="dictarchive" {print $3}' "$STATE" | while read -r target; do
+		grep -qxF "$target" "$SEEN" && continue
+		rm -rf "$target"; state_del "$target"; log "dictionary removed: $target"
+		d=$(dirname "$target")
+		while [ "$d" != "$DICT" ] && rmdir "$d" 2>/dev/null; do d=$(dirname "$d"); done
+		echo x >> /tmp/dbx.$$.removed
+	done
+	[ -f /tmp/dbx.$$.removed ] && removed=$(wc -l < /tmp/dbx.$$.removed | tr -d " ")
+fi
+
 msg="Dropbox:"
 [ $new -gt 0 ] && msg="$msg $new neue Bücher"
-[ $dicts -gt 0 ] && msg="$msg $dicts Wörterbuch-Dateien (KOReader neu starten)"
+[ $dicts -gt 0 ] && msg="$msg $dicts Wörterbuch-Dateien neu"
+[ "$removed" -gt 0 ] && msg="$msg $removed Wörterbuch-Dateien entfernt"
+{ [ $dicts -gt 0 ] || [ "$removed" -gt 0 ]; } && msg="$msg (KOReader neu starten)"
 [ $failed -gt 0 ] && msg="$msg $failed fehlgeschlagen"
 [ "$msg" = "Dropbox:" ] && msg="Dropbox: nichts Neues"
 say "$msg"

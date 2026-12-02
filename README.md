@@ -196,7 +196,8 @@ Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books f
 - **When it syncs:**
   - automatically with every weather refresh, i.e. after each timed wake-up and whenever the Kindle goes to sleep with Wi-Fi on
   - manually with the library entry "Dropbox Sync" ([`Dropbox-Sync.sh`](kindle-files/documents/Dropbox-Sync.sh)), which shows the result at the bottom of the screen
-- It only downloads and never deletes anything on the Kindle. Log: `dropbox/sync.log`
+- **Books** are only added or updated, never deleted. **Dictionaries are mirrored:** what the sync installed is updated when it changes in Dropbox (detected by Dropbox's `rev`) and removed when it disappears from Dropbox. Other dictionaries are never touched. Log: `dropbox/sync.log`
+- **Generating your own dictionaries:** folder layout, sync rules and the StarDict format KOReader expects are in [docs/DICTIONARIES.md](docs/DICTIONARIES.md)
 
 ### Later
 - Calendar via an ICS link on the screensaver
