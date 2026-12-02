@@ -157,6 +157,7 @@ The stock UI can't change its default reader, so there are two helpers:
 
 ### Step 8: Weather screensaver
 - [`weather/render.py`](weather/render.py) draws a 758×1024 grayscale PNG:
+  - all text in German
   - current conditions, the next 16 hours, the next days
   - official DWD warnings, with frost, ice and slippery roads (Glätte, Glatteis) shown in a black box
   - an own rough estimate of slippery roads from ground temperature and precipitation, clearly labelled as such
@@ -169,6 +170,8 @@ The stock UI can't change its default reader, so there are two helpers:
   - Listens for power events (`lipc-wait-event`). When the Kindle goes to sleep, it draws `weather.png` over the stock sleep screen with `eips`.
   - Before deep sleep it sets an RTC wake-up (`rtcWakeup`). On wake-up it waits for Wi-Fi, downloads the image, redraws it, and lets the Kindle sleep again.
   - It doesn't wake up in Airplane mode or during quiet hours
+  - After a timed wake-up the refresh runs in the background, and the script answers each `readyToSuspend` with `deferSuspend` (as an integer, `lipc-set-prop -i`) until it's done. `deferSuspend` is rejected in the screensaver state, which is why this can't be done up front.
+  - A status line at the bottom ("Abgerufen 19:42 Uhr · Akku 91 %") is drawn on the Kindle with FBInk. It shows when the image was last downloaded and the battery level, which helps when choosing the interval.
   - Log: `weather/weather.log` on the USB drive
 - **Changing the frequency:** edit [`weather/config`](kindle-files/weather/config) on the USB drive. It takes effect the next time the Kindle goes to sleep, no restart needed.
   - `INTERVAL_MIN`: minutes between wake-ups (default 180). Lower means fresher weather and more battery use. `0` means never wake up; the image is then only refreshed when the Kindle goes to sleep.
