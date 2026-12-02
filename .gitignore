@@ -1,0 +1,13 @@
+# downloads, extracted packages, file lists of the Kindle library
+work/
+# never commit device backups or images
+*.img
+*.tar
+*.tar.gz
+kindle-backups/
+device-info.txt
+# local render output
+site/
+weather.png
+.DS_Store
+__pycache__/

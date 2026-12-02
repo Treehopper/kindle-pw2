@@ -1,0 +1,236 @@
+# Kindle Paperwhite 2 – Custom Reader Project
+
+Turning an old Kindle Paperwhite into a customised e-reader with extra info on words and names, and a weather report with ice warnings on the screensaver – while keeping Amazon's Send to Kindle working.
+
+## Table of contents
+
+- [Device](#device)
+- [Status](#status)
+- [Goals](#goals)
+- [Backup and rollback](#backup-and-rollback)
+- [Jailbreak and install steps](#jailbreak-and-install-steps)
+  - [Step 1: Jailbreak with WinterBreak](#step-1-jailbreak-with-winterbreak)
+  - [Step 2: KUAL and MRPI](#step-2-kual-and-mrpi)
+  - [Step 3: KOReader](#step-3-koreader)
+  - [Step 4: Restore the Kindle Store](#step-4-restore-the-kindle-store)
+  - [Step 5: USBNetwork (SSH)](#step-5-usbnetwork-ssh)
+  - [Step 6: Dictionaries](#step-6-dictionaries)
+  - [Step 7: Open books in KOReader by default](#step-7-open-books-in-koreader-by-default)
+  - [Step 8: Weather screensaver](#step-8-weather-screensaver)
+  - [Later](#later)
+- [Automation](#automation)
+- [Manual steps on the Kindle](#manual-steps-on-the-kindle)
+  - [Manual step 1: Airplane mode and restart](#manual-step-1-airplane-mode-and-restart)
+  - [Manual step 2: Run WinterBreak from the Kindle Store](#manual-step-2-run-winterbreak-from-the-kindle-store)
+  - [Manual step 3: Open KUAL](#manual-step-3-open-kual)
+  - [Manual step 4: Launch KOReader](#manual-step-4-launch-koreader)
+  - [Manual step 5: Check the Store and Send to Kindle](#manual-step-5-check-the-store-and-send-to-kindle)
+- [Notes and risks](#notes-and-risks)
+- [Help](#help)
+
+## Device
+
+| | |
+|---|---|
+| Model | Kindle Paperwhite 2 (6th generation, 2013) |
+| Firmware | 5.12.2.2 (final version for this model, no further updates) |
+| Computer | macOS |
+
+## Status
+
+Jailbroken on 2026-12-02. Installed and tested:
+
+| Component | Version | Source |
+|---|---|---|
+| WinterBreak (incl. hotfix) | v2.1.0, jb.sh v2.6.0 | https://github.com/KindleModding/WinterBreak/releases |
+| KUAL | PEKI v1.0 | https://github.com/KindleTweaks/PEKI/releases |
+| MRPI | khf build | https://fw.notmarek.com/khf/ |
+| KOReader | v2026.07.1 (`kindlepw2`) | https://github.com/koreader/koreader/releases |
+| USBNetwork (SSH) | 0.22.N-r19297 (`install_pw2_and_up`) | NiLuJe's snapshots: https://www.mobileread.com/forums/showthread.php?t=225030 |
+
+| Dictionaries | Wiktionary EN–EN, WikDict + Wiktionary EN–DE | via KOReader's dictionary list |
+| KOReader autostart + library shortcut | this repo (`kindle-files/`) | |
+| Weather image | this repo (`weather/`), rendered hourly by GitHub Actions | Open-Meteo, DWD via Bright Sky |
+
+Next up: show the weather image as the Kindle's sleep screen.
+
+## Goals
+
+1. **Jailbreak the Kindle** so it can run custom software.
+2. **Install KOReader** as an alternative reader alongside the stock Kindle UI.
+3. **Extra info on words and names** while reading:
+   - Dictionary and Wikipedia lookups (built into KOReader)
+   - Custom dictionaries (StarDict format) for characters, places and terms from specific books
+   - Later, possibly a KOReader plugin (Lua) for smarter, book-aware info
+4. **Weather on the screensaver** (for Haar near Munich), including official ice and frost warnings:
+   - Render it as a PNG in the cloud (GitHub Actions), since the PW2 is slow
+   - The Kindle downloads the image every few hours and uses it as its sleep screen
+   - Later: a calendar via an ICS link
+5. **Keep Send to Kindle working** for books emailed to the Kindle address (they open in the stock reader).
+
+## Backup and rollback
+
+### Backup (before the jailbreak)
+- Turn off Spotlight on the Kindle volume: `mdutil -i off /Volumes/Kindle`
+- Copy the whole USB volume, including hidden folders: `rsync -a --exclude='.Spotlight-V100' --exclude='.fseventsd' /Volumes/Kindle/ <backup>/volume/`
+- Keep a separate copy of the original `.active_content_sandbox`, which WinterBreak overwrites
+- Save a SHA-256 list of every file and a `.tar.gz` of the backup
+- Check the backup with `rsync -anc` against the device before continuing
+- Current backup: `~/kindle-backups/2026-12-02-pre-jailbreak/` plus the `.tar.gz` next to it
+
+USB only gives access to the user partition. System data (`/var/local`) can only be backed up over SSH after USBNetwork is set up.
+
+### File lists per step
+Before and after each copy, a list of the Kindle's files is saved to `work/manifests/`. Comparing the two shows exactly what each step added.
+
+### Rollback options
+
+| Level | When | How |
+|---|---|---|
+| 1. Undo one step | A step misbehaves | Delete the files that step added (see `work/manifests/`). KOReader is just `koreader/` plus `extensions/koreader/`. |
+| 2. Restore content | Books, reading positions or settings lost | Copy `documents/` (with the `.sdr` folders), `system/` and `.active_content_sandbox` back from the backup. |
+| 3. Remove the jailbreak | Back to stock | Follow https://kindlemodding.org/jailbreaking/faq/unjailbreaking.html: run `ota.sh` to re-enable updates, install the firmware `.bin` from https://ftvdb.com/kindle/firmware/ via **Update Your Kindle**, then factory reset. Then do level 2. |
+| 4. Device won't boot | Unlikely, since WinterBreak doesn't flash firmware | Diagnostics mode or serial connection, with help from the wiki or Discord. |
+
+## Jailbreak and install steps
+
+Make the [backup](#backup-and-rollback) first.
+
+### Step 1: Jailbreak with WinterBreak
+- Check compatibility first with the [Jailbreaking Wizard](https://kindlemodding.org/jailbreak-wizard.html). WinterBreak works on firmware below 5.18.1, and `jb.sh` has a PW2 target.
+- Guide: https://kindlemodding.org/jailbreaking/WinterBreak/
+- Download: `WinterBreak.tar.gz` from https://github.com/KindleModding/WinterBreak/releases
+- Requires Wi-Fi and a Kindle signed in to Amazon. It runs through the Kindle Store and downloads `https://kindlemodding.org/jb.sh` while running.
+- **Installs the hotfix too**, into `/var/local/kmc`, so there's no separate hotfix step. It also adds support for running `.sh` files from the library.
+- On the Mac: extract into a folder and copy everything, including the hidden `.active_content_sandbox` folder, to the Kindle root
+- On the Kindle: [Manual step 1](#manual-step-1-airplane-mode-and-restart), then [Manual step 2](#manual-step-2-run-winterbreak-from-the-kindle-store)
+- Success: `documents/JAILBROKEN.txt` and `libkh/bin/fbink` appear on the Kindle
+
+### Step 2: KUAL and MRPI
+- App launcher and package installer
+- Guide: https://kindlemodding.org/jailbreaking/Legacy/post-jailbreak/installing-kual-mrpi/ (the old URL without `Legacy/` returns 404)
+- KUAL: `PEKI.zip` from https://github.com/KindleTweaks/PEKI/releases. It contains `KUAL.sh` and `KUAL.jar`.
+- MRPI: `kual-mrinstaller-khf.tar.xz` from https://fw.notmarek.com/khf/ (the wiki's `.zip` link returns 404). It includes PW2 builds.
+- On the Mac: copy the MRPI `extensions` and `mrpackages` folders to the Kindle root, and `KUAL.sh` and `KUAL.jar` into `documents`
+- On the Kindle: [Manual step 3](#manual-step-3-open-kual)
+
+### Step 3: KOReader
+- Package: `koreader-kindlepw2-*.zip` from https://github.com/koreader/koreader/releases
+- On the Mac: copy the `koreader` folder to the Kindle root, and merge `extensions/koreader` into the existing `extensions` folder
+- On the Kindle: [Manual step 4](#manual-step-4-launch-koreader)
+
+### Step 4: Restore the Kindle Store
+- WinterBreak replaces the Store's start page with its Mesquito launcher. It's not needed after the jailbreak.
+- On the Mac: replace `.active_content_sandbox` with the original from the backup, and delete the `apps` and `mesquito` folders. Keep a copy of the WinterBreak files to repeat the jailbreak later.
+- On the Kindle: [Manual step 5](#manual-step-5-check-the-store-and-send-to-kindle)
+
+### Step 5: USBNetwork (SSH)
+- kindle-usbnetlite does **not** work here: it needs firmware 5.16.3 or newer
+- Package: `kindle-usbnet-0.22.N-r19297.tar.xz` from https://storage.gra.cloud.ovh.net/v1/AUTH_2ac4bfee353948ec8ea7fd1710574097/mr-public/Touch/kindle-usbnet-0.22.N-r19297.tar.xz
+- On the Mac: copy `Update_usbnet_0.22.N_install_pw2_and_up.bin` into `mrpackages`. Keep `Update_usbnet_0.22.N_uninstall.bin` for rollback.
+- On the Kindle: **KUAL → Helper → Install MR Packages**. The log should end with "Success! :)".
+- SSH key: a dedicated key `~/.ssh/kindle_ecdsa`. Its public key goes in `usbnet/etc/authorized_keys` on the Kindle.
+- Defaults kept: `USE_WIFI="false"`, no `auto` file (the Kindle starts as a USB drive)
+- Use: unplug, type `;un` in the search bar, plug in. The Mac sees a network adapter called "RNDIS/Ethernet Gadget".
+- Mac, once: `networksetup -setmanual "RNDIS/Ethernet Gadget" 192.168.15.201 255.255.255.0`
+- Connect with `ssh kindle`. The `~/.ssh/config` entry points to `root@192.168.15.244` with the key.
+- Back to USB drive mode: unplug, type `;un` again (or restart)
+- Second backup over SSH: `~/kindle-backups/2026-12-02-post-jailbreak-system/` with `var-local.tar` and raw images of `mmcblk0p1`–`p3`, the boot areas and the first 16 MB of the disk
+
+### Step 6: Dictionaries
+- Download links come from KOReader's own list (`koreader/frontend/ui/data/dictionaries*.lua`):
+  - Wiktionary English–English: https://github.com/xxyzz/wiktionary_stardict/releases/latest/download/en-en.tar.zst
+  - Wiktionary English–German: https://github.com/xxyzz/wiktionary_stardict/releases/latest/download/en-de.tar.zst
+  - WikDict English–German: https://download.wikdict.com/dictionaries/stardict/wikdict-en-de.zip
+- Unpack each into its own folder under `koreader/data/dict/` on the Kindle (about 170 MB in total)
+- Copy over SSH without macOS `._` files: `COPYFILE_DISABLE=1 tar -cf - . | ssh kindle 'tar -xf - -C /mnt/us/koreader/data/dict'`
+- In KOReader: long-press a word, swipe in the popup to switch dictionaries. Order: 🔍 → Dictionary settings.
+
+### Step 7: Open books in KOReader by default
+The stock UI can't change its default reader, so there are two helpers:
+- **Library shortcut:** [`kindle-files/documents/KOReader.sh`](kindle-files/documents/KOReader.sh) goes into `documents/`. WinterBreak's shell integration shows it as a "KOReader" book that starts KOReader.
+- **Autostart at boot:** [`kindle-files/etc-upstart/koreader-autostart.conf`](kindle-files/etc-upstart/koreader-autostart.conf) goes into `/etc/upstart/`. It starts KOReader 20 s after the stock UI is ready.
+  - Install over SSH: `mount -o remount,rw /`, copy the file, `mount -o remount,ro /`. On this Kindle `mntroot ro` wrongly reports "nothing to be done" because of the chroot mounts, so use `mount` directly.
+  - Turn off without SSH: create an empty file `koreader/NO_AUTOSTART` on the USB drive
+  - Remove: delete the `.conf` file over SSH
+- Books from Amazon (KFX/DRM) still only open in the stock reader
+
+### Step 8: Weather screensaver
+- [`weather/render.py`](weather/render.py) draws a 758×1024 grayscale PNG:
+  - current conditions, the next 16 hours, the next days
+  - official DWD warnings, with frost, ice and slippery roads (Glätte, Glatteis) shown in a black box
+  - an own rough estimate of slippery roads from ground temperature and precipitation, clearly labelled as such
+- Data: [Open-Meteo](https://open-meteo.com) for the forecast, [Bright Sky](https://brightsky.dev) for DWD warnings. Neither needs an API key.
+- Location: Haar (48.1086, 11.7317). Change it with the `WEATHER_PLACE`, `WEATHER_LAT` and `WEATHER_LON` variables.
+- [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`
+- GitHub turns off scheduled workflows after 60 days without repo activity. The keepalive step prevents that.
+- Test locally: `pip install pillow && python weather/render.py weather.png`
+- Kindle side: not done yet. The plan is a small script that shows the image when the Kindle goes to sleep and wakes it every few hours to download a new one.
+
+### Later
+- Calendar via an ICS link on the screensaver
+- Custom dictionaries for characters and places in specific books
+
+## Automation
+
+A shell script on the Mac should handle the computer side of each stage:
+
+- Download all required files (WinterBreak, MRPI, KUAL, KOReader) and record versions and SHA-256 checksums
+- Extract them into a working folder (`work/<component>/`), never directly onto the Kindle
+- Wait for the Kindle to be mounted at `/Volumes/Kindle`
+- Save a list of the Kindle's files before and after each copy to `work/manifests/`
+- Copy files, including hidden folders like `.active_content_sandbox` (`cp -R source/. /Volumes/Kindle/`)
+- Remove stray `.bin` files where required
+- Run `dot_clean` on the copied folders and delete `._*` files from the Kindle root. `dot_clean` on the whole volume fails on the protected `.Spotlight-V100` folder, which is harmless.
+- Compare the copied files with the source (`diff -rq`)
+- `cd` out of the volume, eject the Kindle and print the next manual step
+
+Once USBNetwork/SSH is set up, most further work can be scripted from the Mac.
+
+## Manual steps on the Kindle
+
+These can't be automated before the jailbreak, so they're done by hand. Always eject the Kindle on the Mac before unplugging it, and check that the cable is fully in when reconnecting.
+
+### Manual step 1: Airplane mode and restart
+- Turn on **Airplane mode**
+- Restart the Kindle
+- Then connect it by USB so the Mac can copy the WinterBreak files
+
+### Manual step 2: Run WinterBreak from the Kindle Store
+- After the files are copied, eject the Kindle and unplug it
+- Tap the **cart icon** to open the Kindle Store
+- Choose **Yes** when asked to turn off Airplane mode
+- When Mesquito loads, tap the **WinterBreak** icon
+- Wait about 30 seconds: text should appear and the interface restarts. If not, repeat from Manual step 1.
+
+### Manual step 3: Open KUAL
+- After MRPI and KUAL are copied, eject the Kindle and unplug it
+- Turn on **Airplane mode**
+- Search for `KUAL` in the home screen search bar, or open the library, filter by **Downloaded** and sort by **Recent**
+- Tap **KUAL**. A menu with entries such as **Helper** and **MR Installer** should open.
+- If KUAL doesn't appear, restart the Kindle so it re-indexes the library
+
+### Manual step 4: Launch KOReader
+- After KOReader is copied, eject the Kindle and unplug it
+- Open **KUAL**, tap **KOReader**, then **Start KOReader**
+- The first start takes 10–30 seconds and opens KOReader's Quickstart Guide. Tap the top edge, then the folder icon, to get to the file browser.
+- Exit through the top menu: **☰ → Exit → Exit** to return to the stock Kindle UI
+
+### Manual step 5: Check the Store and Send to Kindle
+- Turn off **Airplane mode**
+- Tap the **cart icon**: the normal Amazon Store should load
+- Send a test document to the Kindle email address and check that it arrives and opens in the stock reader (**Settings → ⋮ → Sync Your Kindle** if needed)
+
+## Notes and risks
+
+- Jailbreaking carries a small risk of bricking the device
+- PW2 hardware is slow: reading is fine, heavy plugins and on-device rendering are not
+- Books sent via Send to Kindle arrive in Amazon's format (KFX) and only open in the stock reader. Use original EPUBs for KOReader. Older DRM-free `.azw` and `.azw3` files also open in KOReader.
+- Calendar polling uses Wi-Fi, so refresh every few hours to save battery
+- Possible future upgrade: Kindle Paperwhite 2024 (12th gen), which is currently jailbreakable. Support for the 2026 model is unconfirmed.
+
+## Help
+
+- Kindle Modding Wiki: https://kindlemodding.org/
+- Discord: https://discord.kindlemodding.org/
+- MobileRead Kindle Developer's Corner: https://www.mobileread.com/forums/

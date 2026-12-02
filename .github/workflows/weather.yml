@@ -1,0 +1,44 @@
+name: Weather screensaver
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # hourly (GitHub may delay scheduled runs)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["weather/**", ".github/workflows/weather.yml"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write   # keepalive: re-enables the schedule before GitHub's 60-day inactivity cut-off
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pillow
+      - run: python weather/render.py site/weather.png
+      - run: |
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>Kindle weather</title>
+          <img src="weather.png" alt="Weather screensaver" style="max-width:100%">
+          HTML
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+      - uses: gautamkrishnar/keepalive-workflow@v2
