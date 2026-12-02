@@ -26,6 +26,7 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Manual step 3: Open KUAL](#manual-step-3-open-kual)
   - [Manual step 4: Launch KOReader](#manual-step-4-launch-koreader)
   - [Manual step 5: Check the Store and Send to Kindle](#manual-step-5-check-the-store-and-send-to-kindle)
+- [Lessons learned](#lessons-learned)
 - [Notes and risks](#notes-and-risks)
 - [Help](#help)
 
@@ -48,12 +49,12 @@ Jailbroken on 2026-12-02. Installed and tested:
 | MRPI | khf build | https://fw.notmarek.com/khf/ |
 | KOReader | v2026.07.1 (`kindlepw2`) | https://github.com/koreader/koreader/releases |
 | USBNetwork (SSH) | 0.22.N-r19297 (`install_pw2_and_up`) | NiLuJe's snapshots: https://www.mobileread.com/forums/showthread.php?t=225030 |
-
 | Dictionaries | Wiktionary EN–EN, WikDict + Wiktionary EN–DE | via KOReader's dictionary list |
 | KOReader autostart + library shortcut | this repo (`kindle-files/`) | |
 | Weather image | this repo (`weather/`), rendered hourly by GitHub Actions | Open-Meteo, DWD via Bright Sky |
+| Dropbox sync (books + dictionaries) | this repo (`kindle-files/dropbox/`) | Dropbox API |
 
-Next up: measure battery life with the weather screensaver.
+Next up: test the Dropbox sync on the device, then measure battery life with the weather screensaver.
 
 ## Goals
 
@@ -250,6 +251,62 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 - Turn off **Airplane mode**
 - Tap the **cart icon**: the normal Amazon Store should load
 - Send a test document to the Kindle email address and check that it arrives and opens in the stock reader (**Settings → ⋮ → Sync Your Kindle** if needed)
+
+## Lessons learned
+
+Things found out along the way, most of them by testing on this PW2 (firmware 5.12.2.2).
+
+### Kindle file formats and KOReader
+
+| Extension | What it is | Stock reader | KOReader |
+|---|---|---|---|
+| `.azw` | old Kindle format (MOBI 7 / KF7), DRM possible | ✅ | ✅ if DRM-free |
+| `.mobi` | MOBI 7 | ✅ | ✅ if DRM-free |
+| `.azw3` | KF8: HTML/CSS like EPUB, in a MOBI container | ✅ | ❌ **never, DRM-free or not** |
+| `.kfx` | Amazon's newest format (purchases, samples) | ✅ | ❌ |
+| `.pobi` | old periodicals | ✅ | ❌ |
+| `.epub` | standard e-book | ❌ (the PW2 stock UI ignores it) | ✅ |
+
+- KOReader (here v2026.07.1) registers only `azw` and `mobi` from the Kindle family. `azw3` appears nowhere in its code (`frontend/document/credocument.lua`). Its file browser **silently hides** unsupported files, so `.azw3`, `.kfx` and `.pobi` books simply don't appear and its file search doesn't find them.
+- **Send to Kindle converts EPUBs** you email into Amazon's format. On this device they arrive as `<title>_<32-char key>.azw3` (KF8). KOReader can't open them, which is why books for KOReader come from Dropbox (Step 9).
+- **Renaming `.azw3` to `.azw` only helps with "combo" files** that also contain an old MOBI 7 part. All 64 `.azw3` files here are pure KF8.
+- **Converting** a DRM-free `.azw3` to EPUB works with Calibre: `ebook-convert book.azw3 book.epub`
+- **Quick checks without extra tools** (PalmDB/MOBI header):
+  - The offset of the first record is at byte 78 (big-endian `uint32`).
+  - **DRM:** in that record, bytes 12–13 are the encryption type (`0` = none).
+  - **Version:** at record offset `16 + 0x14` the MOBI header holds the file version: `6` means a combo file with a MOBI 7 part, `8` means KF8 only.
+  - Result here: 63 of 64 `.azw3` files are DRM-free. The one with DRM is an Amazon purchase.
+- **Amazon file names:** `_<ASIN>` (e.g. `_B00I9CAW6S`) marks a purchase, `_sample` a sample, `-cdeKey_…` or a trailing 32-character key a personal document. Each book has a `.sdr` folder next to it holding reading position and highlights.
+
+### Kindle system (firmware 5.12.2.2)
+- **lipc integer properties need `-i`:** `lipc-set-prop -i com.lab126.powerd rtcWakeup 600`, `deferSuspend`, `wifid enable`. Without it the call silently fails, and syslog shows "Property found but with a differnt type".
+- **`mntroot ro` misreports the state.** The chroot mounts of `/dev/root` contain "ro", so it reports "nothing to be done" and leaves `/` writable. Use `mount -o remount,rw /` and `mount -o remount,ro /` directly.
+- **Over SSH, `PATH` is only `/usr/bin:/bin`.** `initctl`, `eips` and `mntroot` live in `/sbin` and `/usr/sbin`.
+- **Upstart jobs** go into `/etc/upstart/*.conf` with `start on framework_ready`. `initctl start|restart|status <job>`
+- **powerd sleep cycle:**
+  - `goingToScreenSaver` → `readyToSuspend` (repeats about every 5 s) → suspend
+  - waking: `wakeupFromSuspend`; leaving the screensaver: `outOfScreenSaver`
+  - A power-button wake sends `wakeupFromSuspend` too, so check `lipc-get-prop com.lab126.powerd state` (`screenSaver` or `active`).
+- **`rtcWakeup` must be set again on every `readyToSuspend`.** At the moment of suspend powerd sets its own alarm (about 24 h) and replaces an older value (syslog: "setting rtc wakeup time: secs = 85796").
+- **`deferSuspend` only works in the `readyToSuspend` state.** In `screenSaver` it fails with `lipcPropErrInvalidState`.
+- **Wi-Fi while asleep:** after an RTC wake-up, wifid stays at `cmState=NA` and ignores `ensureConnection` and `wifid enable`. Doing it by hand works:
+  - `wpa_cli -i wlan0 reconnect` (associated in about 1 s)
+  - `busybox udhcpc` with your own hook script, because the stock `/usr/share/udhcpc/default.script` doesn't set a default route in this state
+  - after the download: `wpa_cli disconnect`. Normal Wi-Fi comes back on the next real wake.
+- **`/var/log/messages` rotates after a few hundred lines,** so read it right after a test
+- **Drawing:** `eips -f -g image.png` (full refresh) and FBInk for text (`fbink -q -m -y -2 "…"`). Both are present after the jailbreak (`/mnt/us/libkh/bin/fbink`).
+- **Tools after USBNetwork:** `curl` with TLS 1.2 (HTTPS to GitHub Pages and Dropbox works), and `jq` in `/mnt/us/usbnet/bin/`
+- **USB problems** were twice a cable that wasn't fully plugged in. macOS keeps the "RNDIS/Ethernet Gadget" network service even when no Kindle is connected, so check with `system_profiler SPUSBDataType` instead.
+
+### Tools and sources
+- **kindlemodding.org** has reorganised its pages. Hotfix and KUAL/MRPI are now under `/jailbreaking/Legacy/…`, and the MRPI `.zip` link is dead (use `https://fw.notmarek.com/khf/`).
+- **WinterBreak** downloads `jb.sh` from kindlemodding.org while it runs, which is why it needs Wi-Fi. It installs the hotfix itself.
+- **kindle-usbnetlite** needs firmware 5.16.3 or newer, so not the PW2. NiLuJe's USBNetwork 0.22.N works.
+- **GitHub:**
+  - Pages: the `github-pages` environment needs `main` as an allowed deployment branch.
+  - The third-party action `gautamkrishnar/keepalive-workflow` is blocked by GitHub ("Repository access blocked"). Re-enabling the workflow with `gh api` does the same job.
+  - Scheduled runs start late or are skipped at first on new repos.
+- **Dropbox:** with an *App folder* app and PKCE, the device only needs the app key and a refresh token; no app secret is stored anywhere.
 
 ## Notes and risks
 
