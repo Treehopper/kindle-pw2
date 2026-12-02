@@ -8,6 +8,9 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
 - [Status](#status)
 - [Goals](#goals)
 - [Backup and rollback](#backup-and-rollback)
+  - [Backup (before the jailbreak)](#backup-before-the-jailbreak)
+  - [File lists per step](#file-lists-per-step)
+  - [Rollback options](#rollback-options)
 - [Jailbreak and install steps](#jailbreak-and-install-steps)
   - [Step 1: Jailbreak with WinterBreak](#step-1-jailbreak-with-winterbreak)
   - [Step 2: KUAL and MRPI](#step-2-kual-and-mrpi)
@@ -26,7 +29,13 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Manual step 3: Open KUAL](#manual-step-3-open-kual)
   - [Manual step 4: Launch KOReader](#manual-step-4-launch-koreader)
   - [Manual step 5: Check the Store and Send to Kindle](#manual-step-5-check-the-store-and-send-to-kindle)
+- [Repository layout](#repository-layout)
+- [Day-to-day use](#day-to-day-use)
+- [Reviews](#reviews)
 - [Lessons learned](#lessons-learned)
+  - [Kindle file formats and KOReader](#kindle-file-formats-and-koreader)
+  - [Kindle system (firmware 5.12.2.2)](#kindle-system-firmware-51222)
+  - [Tools and sources](#tools-and-sources)
 - [Notes and risks](#notes-and-risks)
 - [Help](#help)
 
@@ -54,7 +63,14 @@ Jailbroken on 2026-12-02. Installed and tested:
 | Weather image | this repo (`weather/`), rendered hourly by GitHub Actions | Open-Meteo, DWD via Bright Sky |
 | Dropbox sync (books + dictionaries) | this repo (`kindle-files/dropbox/`) | Dropbox API |
 
-Next up: test the Dropbox sync on the device, then measure battery life with the weather screensaver.
+**Verified on the device (2026-12-02):**
+- timed wake-up every `INTERVAL_MIN`: Wi-Fi in about 1 s, image redrawn, Dropbox quick sync, Wi-Fi torn down again
+- quiet hours: the next wake-up is moved to the end of the quiet period
+- Dropbox sync: books land in `documents/`; `.zip` (including Finder/`ditto` zips) and `.tar.bz2` unpack on the device
+- USB drive mode still works while the weather job runs (it runs from a copy in `/var/tmp`)
+- KOReader autostart after boot; dictionaries; library shortcuts
+
+Next up: measure battery life with the weather screensaver (started 2026-12-02 22:00 at 100 %).
 
 ## Goals
 
@@ -257,6 +273,42 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 - Turn off **Airplane mode**
 - Tap the **cart icon**: the normal Amazon Store should load
 - Send a test document to the Kindle email address and check that it arrives and opens in the stock reader (**Settings → ⋮ → Sync Your Kindle** if needed)
+
+## Repository layout
+
+| Path | What it is | Where it goes on the Kindle |
+|---|---|---|
+| `kindle-files/documents/KOReader.sh` | library shortcut that starts KOReader | `documents/` |
+| `kindle-files/documents/Dropbox-Sync.sh` | library shortcut that runs the Dropbox sync | `documents/` |
+| `kindle-files/etc-upstart/koreader-autostart.conf` | boot job: KOReader once per boot | `/etc/upstart/` (system partition, over SSH) |
+| `kindle-files/etc-upstart/weather-screensaver.conf` | boot job: weather screensaver | `/etc/upstart/` (system partition, over SSH) |
+| `kindle-files/weather/weather.sh`, `udhcpc.sh`, `config` | weather screensaver script, DHCP hook, settings | `weather/` |
+| `kindle-files/dropbox/sync.sh`, `config.example` | Dropbox sync script, settings template | `dropbox/` (the real `config` holds the token and is never committed) |
+| `weather/render.py`, `weather/fonts/` | renders the weather image (runs on GitHub Actions) | – |
+| `.github/workflows/weather.yml` | hourly render + GitHub Pages deploy | – |
+| `docs/DICTIONARIES.md` | folder layout and StarDict format for generated dictionaries | – |
+| `work/` (ignored) | downloads, extracted packages, file lists of the Kindle | – |
+
+## Day-to-day use
+
+| Task | How |
+|---|---|
+| Read EPUBs | Put them into the Dropbox app folder. They show up in KOReader after the next sync (every 3 h, when the Kindle goes to sleep with Wi-Fi on, or "Dropbox Sync" in the library). |
+| Add or update dictionaries | Put them into `Wörterbücher/` in the Dropbox app folder, sync, restart KOReader. See [docs/DICTIONARIES.md](docs/DICTIONARIES.md). |
+| Amazon books (Send to Kindle, purchases) | Read them in the stock reader. KOReader can't open AZW3/KFX. |
+| Change the weather refresh interval | Edit `INTERVAL_MIN` (and the quiet hours) in `weather/config` on the USB drive. It applies the next time the Kindle goes to sleep. |
+| Turn off the weather screensaver | Create `weather/DISABLED` (file or folder), restart |
+| Stop KOReader from starting at boot | Create `koreader/NO_AUTOSTART`, restart |
+| Copy files (USB drive mode) | Plug in; the Kindle shows up as a drive. Eject before unplugging. |
+| SSH | Unplug, type `;un` in the search bar, plug in, `ssh kindle`. Back to USB drive mode: unplug, `;un` again (or restart). |
+| Logs | `weather/weather.log` (status line, battery level per refresh), `dropbox/sync.log` |
+| Deploy changed scripts from this repo | `weather/` and `dropbox/` files over USB drive mode. The `/etc/upstart/*.conf` files only over SSH: `mount -o remount,rw /`, copy, `mount -o remount,ro /`, then `initctl restart weather-screensaver` (PATH needs `/sbin`). |
+
+## Reviews
+
+The setup was reviewed twice by a second model (Claude Fable) as a read-only code review, and all findings were fixed:
+- **Round 1:** manual wake-ups started a refresh and dropped Wi-Fi; the warning box could push the forecast off the screen; missing values crashed the renderer; incomplete Wi-Fi teardown; wake-ups in Airplane mode; leading zeros in the config; missing rollback steps for system changes.
+- **Round 2:** the timed refresh skipped drawing and Wi-Fi teardown in the `readyToSuspend` state; dictionary mirroring could delete outside its own files (nameless archives, name clashes); file names not FAT-safe; decomposed umlauts in the folder name; long dictionary downloads during timed wake-ups; `.lua` dictionary hooks running as root.
 
 ## Lessons learned
 
