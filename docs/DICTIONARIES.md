@@ -1,5 +1,7 @@
 # Dictionaries for KOReader via Dropbox
 
+> Building a character dictionary for a specific book? See [CHARACTER-DICTIONARIES.md](CHARACTER-DICTIONARIES.md) for the workflow; this file is the format reference.
+
 How to deliver dictionaries generated elsewhere to the Kindle. They travel through the Dropbox app folder and the sync script [`kindle-files/dropbox/sync.sh`](../kindle-files/dropbox/sync.sh). The script runs on every weather wake-up (every 3 h by default), whenever the Kindle goes to sleep with Wi-Fi on, and when you tap "Dropbox Sync" in the library.
 
 ## Folder layout

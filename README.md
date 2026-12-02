@@ -222,7 +222,11 @@ Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books f
 - **Generating your own dictionaries:** folder layout, sync rules and the StarDict format KOReader expects are in [docs/DICTIONARIES.md](docs/DICTIONARIES.md)
 
 ### Step 10: Character dictionaries and tappable names
-For a book, a list of characters (name, spelling variants, short description) becomes both a KOReader dictionary and links in the book itself:
+**Step-by-step guide, with the rules for spoiler-free descriptions: [docs/CHARACTER-DICTIONARIES.md](docs/CHARACTER-DICTIONARIES.md).**
+
+For a book, a list of characters (name, spelling variants, short description) becomes both a KOReader dictionary and, optionally, links in the book itself:
+- [`tools/find_characters.py`](tools/find_characters.py) lists name candidates in an EPUB, with the passages where each one is introduced.
+- [`tools/dropbox_upload.py`](tools/dropbox_upload.py) uploads files or folders from the Mac into the Dropbox app folder.
 - [`tools/make_stardict.py`](tools/make_stardict.py) `entries.json out_dir basename "Bookname" en-en` builds a StarDict dictionary with HTML entries. Every variant, plus its possessive (`Fischig's`, `Fischig’s`), is a synonym, so a long-press on any form finds the entry.
 - [`tools/link_names.py`](tools/link_names.py) `in.epub entries.json out.epub` turns every occurrence of a name in the text into a link to a short entry in an appended, non-linear `characters.xhtml`.
   - The links are footnote references (`epub:type="noteref"` → `epub:type="footnote"`), so KOReader shows the entry as a **popup**.
@@ -301,7 +305,8 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 | `weather/render.py`, `weather/fonts/` | renders the weather image (runs on GitHub Actions) | – |
 | `.github/workflows/weather.yml` | hourly render + GitHub Pages deploy | – |
 | `docs/DICTIONARIES.md` | folder layout and StarDict format for generated dictionaries | – |
-| `tools/make_stardict.py`, `tools/link_names.py` | build a character dictionary and tappable names in an EPUB | – |
+| `tools/find_characters.py`, `tools/make_stardict.py`, `tools/link_names.py`, `tools/dropbox_upload.py` | character dictionaries: find names, build the dictionary, optional tappable names, upload to Dropbox | – |
+| `docs/CHARACTER-DICTIONARIES.md` | how to create a character dictionary for a book | – |
 | `work/` (ignored) | downloads, extracted packages, file lists of the Kindle | – |
 
 ## Day-to-day use
@@ -310,6 +315,7 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 |---|---|
 | Read EPUBs | Put them into the Dropbox app folder. They show up in KOReader after the next sync (every 3 h, when the Kindle goes to sleep with Wi-Fi on, or "Dropbox Sync" in the library). |
 | Add or update dictionaries | Put them into `Wörterbücher/` in the Dropbox app folder, sync, restart KOReader. See [docs/DICTIONARIES.md](docs/DICTIONARIES.md). |
+| Character dictionary for a new book | See [docs/CHARACTER-DICTIONARIES.md](docs/CHARACTER-DICTIONARIES.md) |
 | Amazon books (Send to Kindle, purchases) | Read them in the stock reader. KOReader can't open AZW3/KFX. |
 | Change the weather refresh interval | Edit `INTERVAL_MIN` (and the quiet hours) in `weather/config` on the USB drive. It applies the next time the Kindle goes to sleep. |
 | Turn off the weather screensaver | Create `weather/DISABLED` (file or folder), restart |
