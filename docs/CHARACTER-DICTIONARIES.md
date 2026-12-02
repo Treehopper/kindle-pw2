@@ -19,8 +19,8 @@ All tools are in [`tools/`](../tools/) and need only Python 3 (no extra packages
 
 ## 1. Get the book as EPUB
 
-- The tools need an **EPUB**. KOReader can't open AZW3/KFX anyway.
-- A DRM-free `.azw3` converts with Calibre: `ebook-convert book.azw3 book.epub` (Calibre: `brew install --cask calibre`, the converter is at `/Applications/calibre.app/Contents/MacOS/ebook-convert`).
+- The tools need an **EPUB**. Normally that's simply the file you put into Dropbox for the Kindle; nothing to convert.
+- **Only for old books** that exist only as `.azw3` (e.g. from the Send to Kindle days): a DRM-free `.azw3` converts with Calibre: `ebook-convert book.azw3 book.epub` (Calibre: `brew install --cask calibre`, the converter is at `/Applications/calibre.app/Contents/MacOS/ebook-convert`).
 - Books with DRM can't be used.
 - **Use exactly the file that will be on the Kindle.** That matters for the optional tappable names in step 6.
 

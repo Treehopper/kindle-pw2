@@ -85,7 +85,7 @@ Next up: measure battery life with the weather screensaver (started 2026-12-02 2
    - Render it as a PNG in the cloud (GitHub Actions), since the PW2 is slow
    - The Kindle downloads the image every few hours and uses it as its sleep screen
    - Later: a calendar via an ICS link
-5. **Keep Send to Kindle working** for books emailed to the Kindle address (they open in the stock reader).
+5. **New books come as EPUB via Dropbox** (from 2026-12-02). Send to Kindle by email is no longer used, because Amazon converts the EPUBs into a format KOReader can't open. Send to Kindle still works on the device, as checked during setup, and Amazon purchases still open in the stock reader.
 
 ## Backup and rollback
 
@@ -205,7 +205,8 @@ The stock UI can't change its default reader, so there are two helpers:
 - **Boot job:** runs a copy of the script from `/var/tmp`, so USB drive mode can still unmount the userstore. After a USB session it waits for `/mnt/us` to come back.
 
 ### Step 9: Books and dictionaries from Dropbox
-Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books for KOReader come from Dropbox instead and stay EPUB.
+**This is the normal way new books get onto the Kindle.** Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open, so it isn't used any more. Books from Dropbox stay EPUB.
+- **Old books:** the 62 DRM-free `.azw3` books that were already on the Kindle were converted once with Calibre and put into Dropbox (2026-12-02). New books don't need converting.
 - **Dropbox app:** create one at https://www.dropbox.com/developers/apps with **Scoped access → App folder** and the permissions `files.metadata.read` and `files.content.read`. The Kindle can then only read `Dropbox/Apps/<app name>/`.
 - **Login:** PKCE, so only the app key is needed and no app secret. Open `https://www.dropbox.com/oauth2/authorize?client_id=<APP_KEY>&response_type=code&token_access_type=offline&code_challenge=<S256 challenge>&code_challenge_method=S256`, then exchange the code at `https://api.dropboxapi.com/oauth2/token` together with `code_verifier` for a refresh token.
 - **On the Kindle:** [`kindle-files/dropbox/sync.sh`](kindle-files/dropbox/sync.sh) goes into `dropbox/`, together with a `dropbox/config` holding `APP_KEY` and `REFRESH_TOKEN` (see [`config.example`](kindle-files/dropbox/config.example)). **That file is private and is never committed.** It needs `jq` from USBNetwork.
@@ -316,7 +317,8 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 | Read EPUBs | Put them into the Dropbox app folder. They show up in KOReader after the next sync (every 3 h, when the Kindle goes to sleep with Wi-Fi on, or "Dropbox Sync" in the library). |
 | Add or update dictionaries | Put them into `Wörterbücher/` in the Dropbox app folder, sync, restart KOReader. See [docs/DICTIONARIES.md](docs/DICTIONARIES.md). |
 | Character dictionary for a new book | See [docs/CHARACTER-DICTIONARIES.md](docs/CHARACTER-DICTIONARIES.md) |
-| Amazon books (Send to Kindle, purchases) | Read them in the stock reader. KOReader can't open AZW3/KFX. |
+| New books | EPUB into the Dropbox app folder, no email to Amazon, no converting |
+| Amazon purchases | Read them in the stock reader. KOReader can't open AZW3/KFX. |
 | Change the weather refresh interval | Edit `INTERVAL_MIN` (and the quiet hours) in `weather/config` on the USB drive. It applies the next time the Kindle goes to sleep. |
 | Turn off the weather screensaver | Create `weather/DISABLED` (file or folder), restart |
 | Stop KOReader from starting at boot | Create `koreader/NO_AUTOSTART`, restart |
@@ -349,7 +351,7 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
 - KOReader (here v2026.07.1) registers only `azw` and `mobi` from the Kindle family. `azw3` appears nowhere in its code (`frontend/document/credocument.lua`). Its file browser **silently hides** unsupported files, so `.azw3`, `.kfx` and `.pobi` books simply don't appear and its file search doesn't find them.
 - **Send to Kindle converts EPUBs** you email into Amazon's format. On this device they arrive as `<title>_<32-char key>.azw3` (KF8). KOReader can't open them, which is why books for KOReader come from Dropbox (Step 9).
 - **Renaming `.azw3` to `.azw` only helps with "combo" files** that also contain an old MOBI 7 part. All 64 `.azw3` files here are pure KF8.
-- **Converting** a DRM-free `.azw3` to EPUB works with Calibre: `ebook-convert book.azw3 book.epub`
+- **Converting** a DRM-free `.azw3` to EPUB works with Calibre: `ebook-convert book.azw3 book.epub`. That was only needed once, for the books already on the Kindle. New books arrive as EPUB via Dropbox.
 - **Quick checks without extra tools** (PalmDB/MOBI header):
   - The offset of the first record is at byte 78 (big-endian `uint32`).
   - **DRM:** in that record, bytes 12–13 are the encryption type (`0` = none).
