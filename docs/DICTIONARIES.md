@@ -4,7 +4,7 @@ How to deliver dictionaries generated elsewhere to the Kindle. They travel throu
 
 ## Folder layout
 
-The Dropbox app folder is `Dropbox/Apps/<app name>/` (here `kindle-pw2-books`). Dictionaries go into the subfolder **`Wörterbücher/`**. `woerterbuecher/` and `dictionaries/` work too, in any capitalisation.
+The Dropbox app folder is `Dropbox/Apps/<app name>/` (here `kindle-pw2-books`). Dictionaries go into the subfolder **`Wörterbücher/`** (umlauts in either Unicode form, as macOS sometimes stores them decomposed). `woerterbuecher/` and `dictionaries/` work too, in any capitalisation.
 
 ```
 Dropbox/Apps/kindle-pw2-books/
@@ -27,21 +27,25 @@ Dropbox/Apps/kindle-pw2-books/
 - **Archives** (`.zip`, `.tar.gz`, `.tgz`, `.tar.bz2`) are unpacked into `koreader/data/dict/<archive name without extension>/`.
   - If the archive contains a top-level folder, you get `…/<archive name>/<folder>/…`. That's fine, because KOReader searches recursively.
   - `.tar.xz` and `.tar.zst` are **not** supported; the Kindle's busybox can't unpack them.
+  - Extensions are matched in any capitalisation (`Foo.ZIP` → `Foo/`). An archive with no name before the extension (`.zip`) is skipped.
+  - **Unverified on the device so far:** the Kindle's BusyBox 1.28 `unzip` may reject zips written in "streaming" mode (some tools, possibly macOS Finder, set that flag), and `tar -j` support is unconfirmed. If an archive fails, the old version stays installed and the log says "failed … (download or unpack)"; plain folders always work.
 
 ## Sync behaviour
 
 | | Books (outside `Wörterbücher/`) | Dictionaries (in `Wörterbücher/`) |
 |---|---|---|
 | New in Dropbox | downloaded | downloaded or unpacked |
-| Changed in Dropbox | downloaded again | replaced. An archive's old folder is **deleted completely first**, so no leftovers remain. |
+| Changed in Dropbox | downloaded again | replaced. An archive is unpacked into a new folder first, which then **replaces the old folder completely**, so no leftovers remain. If unpacking fails, the old version stays. |
 | Name already taken on the Kindle by a book that didn't come from the sync | **skipped**, never overwritten | – |
 | Deleted in Dropbox | **kept** on the Kindle | **removed** from the Kindle, along with folders that end up empty |
-| File types | `epub pdf mobi azw fb2 txt cbz djvu` | all |
+| File types | `epub pdf mobi azw fb2 txt cbz djvu` | all, except `.lua` (see below) |
+| When | every sync, including the quick one on timed wake-ups | full syncs only: going to sleep with Wi-Fi on, or "Dropbox Sync" |
 
 - **How changes are detected:** by Dropbox's file revision (`rev`), not by size or date. Every upload counts as a change, even if the size stays the same.
 - **What mirroring touches:** only what the sync script itself installed, as recorded in `dropbox/state.tsv` on the Kindle. Dictionaries installed any other way, e.g. the Wiktionary ones in `koreader/data/dict/wiktionary-*`, are never touched.
 - **No deletions after an incomplete listing:** if the folder listing from Dropbox fails or is cut off, nothing is deleted.
-- **Avoid name clashes:** don't name a Dropbox folder or archive the same as an existing dictionary folder on the Kindle (e.g. `wiktionary-en-en`), or files would land in it.
+- **Name clashes:** if a folder or file of the same name already exists on the Kindle and wasn't installed by the sync (e.g. `wiktionary-en-en`), the Dropbox item is **skipped** and logged. Rename it in Dropbox.
+- **File names** are made FAT-safe on the Kindle: `: * ? " < > |` become `_`, and trailing dots and spaces are removed.
 - **Restart KOReader** after new, changed or removed dictionaries; it only scans the dictionary folder at startup. The status line on the Kindle says "(KOReader neu starten)".
 - **Log:** `dropbox/sync.log` on the Kindle USB drive
 
@@ -81,7 +85,7 @@ date=2026-12-02
   - Use `h` for links, bold text or line breaks.
 - If there's a `.syn` file: `synwordcount=<number of synonyms>`
 - `idxoffsetbits=64` only for a `.dict` over 4 GB (needs `version=3.0.0`).
-- `lang=<from>-<to>` (BCP 47, e.g. `en-de`, `de-de`) is optional. KOReader uses it to suggest dictionaries matching the book's language.
+- `lang=<from>-<to>` (BCP 47, e.g. `en-de`, `de-de`) is optional. KOReader passes it to the lookup popup as the language of the entry text (used for hyphenation and fonts there). It does **not** pick dictionaries by the book's language.
 
 ### `.idx` (binary)
 
@@ -94,7 +98,7 @@ date=2026-12-02
 |---|---|
 | `<name>.syn` | **Alternative spellings and inflections** that point to an entry, e.g. "Eisenhorns" → "Eisenhorn". Each entry is the word as UTF-8 + `\0` + the 32-bit big-endian index of the target entry in `.idx`. Same sort order as `.idx`. Needs `synwordcount=` in the `.ifo`. |
 | `<name>.css` | Stylesheet for HTML entries (`sametypesequence=h`). KOReader loads it automatically next to the `.ifo`. Keep it simple: MuPDF renders it, and the screen is grayscale. |
-| `<name>.lua` | Optional Lua function that cleans up the HTML of each entry before display. Example: `return function(html) return (html:gsub("<hr>", "<hr/>")) end` |
+| `<name>.lua` | Optional Lua function that cleans up the HTML of each entry before display. **KOReader runs it as root**, so the sync skips `.lua` files unless `ALLOW_LUA=1` is set in `dropbox/config` on the Kindle. Only enable that if nobody else can write to the Dropbox app folder. Example: `return function(html) return (html:gsub("<hr>", "<hr/>")) end` |
 | `res/` | Images and other resources referenced from HTML entries by relative path (`<img src="map.png">`). Not scanned for `.ifo` files. |
 
 ### Generating and testing

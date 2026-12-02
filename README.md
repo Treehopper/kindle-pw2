@@ -91,7 +91,8 @@ Before and after each copy, a list of the Kindle's files is saved to `work/manif
 |---|---|---|
 | 1. Undo one step | A step misbehaves | Delete the files that step added (see `work/manifests/`). KOReader is just `koreader/` plus `extensions/koreader/`. |
 | 2. Restore content | Books, reading positions or settings lost | Copy `documents/` (with the `.sdr` folders), `system/` and `.active_content_sandbox` back from the backup. |
-| 3. Remove the jailbreak | Back to stock | Follow https://kindlemodding.org/jailbreaking/faq/unjailbreaking.html: run `ota.sh` to re-enable updates, install the firmware `.bin` from https://ftvdb.com/kindle/firmware/ via **Update Your Kindle**, then factory reset. Then do level 2. |
+| 3a. Remove the system changes | Keep the jailbreak, drop the extras | Over SSH: `mount -o remount,rw /; rm /etc/upstart/koreader-autostart.conf /etc/upstart/weather-screensaver.conf; mount -o remount,ro /`. Uninstall USBNetwork with `Update_usbnet_0.22.N_uninstall.bin` (in `work/usbnet/`) through KUAL → Helper → Install MR Packages. Then delete `koreader/`, `extensions/koreader`, `weather/`, `dropbox/` and the `documents/*.sh` shortcuts over USB. The file lists in `work/manifests/` only cover the USB drive, not these system files. |
+| 3. Remove the jailbreak | Back to stock | Follow https://kindlemodding.org/jailbreaking/faq/unjailbreaking.html: run `ota.sh` to re-enable updates, install the firmware `.bin` from https://ftvdb.com/kindle/firmware/ via **Update Your Kindle** (unverified: the Kindle may refuse to reinstall the same version 5.12.2.2; check the guide before relying on it), then factory reset. Then do level 2. |
 | 4. Device won't boot | Unlikely, since WinterBreak doesn't flash firmware | Diagnostics mode or serial connection, with help from the wiki or Discord. |
 
 ## Jailbreak and install steps
@@ -166,7 +167,7 @@ The stock UI can't change its default reader, so there are two helpers:
   - an own rough estimate of slippery roads from ground temperature and precipitation, clearly labelled as such
 - Data: [Open-Meteo](https://open-meteo.com) for the forecast, [Bright Sky](https://brightsky.dev) for DWD warnings. Neither needs an API key.
 - Location: Haar (48.1086, 11.7317). Change it with the `WEATHER_PLACE`, `WEATHER_LAT` and `WEATHER_LON` variables.
-- [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`
+- [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`, or under your custom domain if your GitHub account has one (here `https://www.hohenegger.eu/kindle-pw2/weather.png`). `URL` in `weather/config` on the Kindle must point to it
 - GitHub turns off scheduled workflows after 60 days without repo activity. The keepalive step prevents that.
 - Test locally: `pip install pillow && python weather/render.py weather.png`
 - **Kindle side:** [`kindle-files/weather/weather.sh`](kindle-files/weather/weather.sh), `udhcpc.sh` and `config` go into `weather/` on the USB drive, and [`kindle-files/etc-upstart/weather-screensaver.conf`](kindle-files/etc-upstart/weather-screensaver.conf) into `/etc/upstart/`
@@ -183,7 +184,8 @@ The stock UI can't change its default reader, so there are two helpers:
   - `INTERVAL_MIN`: minutes between wake-ups (default 180). Lower means fresher weather and more battery use. `0` means never wake up; the image is then only refreshed when the Kindle goes to sleep.
   - `QUIET_FROM` / `QUIET_TO`: no wake-ups during these hours (default 23–5)
   - `URL`: the image to show
-- **Turn off:** create an empty file `weather/DISABLED` on the USB drive and restart. **Remove completely:** delete the `.conf` file over SSH.
+- **Turn off:** create `weather/DISABLED` (an empty file over USB, or a folder made in KOReader's file browser, no USB needed) and restart. **Remove completely:** delete the `.conf` file over SSH.
+- **Boot job:** runs a copy of the script from `/var/tmp`, so USB drive mode can still unmount the userstore. After a USB session it waits for `/mnt/us` to come back.
 
 ### Step 9: Books and dictionaries from Dropbox
 Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books for KOReader come from Dropbox instead and stay EPUB.
@@ -197,6 +199,8 @@ Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books f
 - **When it syncs:**
   - automatically with every weather refresh, i.e. after each timed wake-up and whenever the Kindle goes to sleep with Wi-Fi on
   - manually with the library entry "Dropbox Sync" ([`Dropbox-Sync.sh`](kindle-files/documents/Dropbox-Sync.sh)), which shows the result at the bottom of the screen
+- **Timed wake-ups** run a quick sync: books only, at most 2 minutes, so the Kindle doesn't stay awake for long. Dictionaries are synced when the Kindle goes to sleep with Wi-Fi on, or with "Dropbox Sync".
+- **File names** are made safe for the Kindle's FAT drive (`: * ? " < > |` become `_`).
 - **Books** are only added or updated, never deleted. **Dictionaries are mirrored:** what the sync installed is updated when it changes in Dropbox (detected by Dropbox's `rev`) and removed when it disappears from Dropbox. Other dictionaries are never touched. Log: `dropbox/sync.log`
 - **Generating your own dictionaries:** folder layout, sync rules and the StarDict format KOReader expects are in [docs/DICTIONARIES.md](docs/DICTIONARIES.md)
 
@@ -278,7 +282,7 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
   - **DRM:** in that record, bytes 12–13 are the encryption type (`0` = none).
   - **Version:** at record offset `16 + 0x14` the MOBI header holds the file version: `6` means a combo file with a MOBI 7 part, `8` means KF8 only.
   - Result here: 63 of 64 `.azw3` files are DRM-free. The one with DRM is an Amazon purchase.
-- **Amazon file names:** `_<ASIN>` (e.g. `_B00I9CAW6S`) marks a purchase, `_sample` a sample, `-cdeKey_…` or a trailing 32-character key a personal document. Each book has a `.sdr` folder next to it holding reading position and highlights.
+- **Amazon file names:** `_<ASIN>` (a 10-character Amazon ID starting with `B0`) marks a purchase, `_sample` a sample, `-cdeKey_…` or a trailing 32-character key a personal document. Each book has a `.sdr` folder next to it holding reading position and highlights.
 
 ### Kindle system (firmware 5.12.2.2)
 - **lipc integer properties need `-i`:** `lipc-set-prop -i com.lab126.powerd rtcWakeup 600`, `deferSuspend`, `wifid enable`. Without it the call silently fails, and syslog shows "Property found but with a differnt type".
@@ -289,6 +293,7 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
   - `goingToScreenSaver` → `readyToSuspend` (repeats about every 5 s) → suspend
   - waking: `wakeupFromSuspend`; leaving the screensaver: `outOfScreenSaver`
   - A power-button wake sends `wakeupFromSuspend` too, so check `lipc-get-prop com.lab126.powerd state` (`screenSaver` or `active`).
+  - While a timed refresh runs, the state is often already `readyToSuspend`, not `screenSaver`. A check for "still asleep" has to accept both, or the image is never drawn and Wi-Fi is never torn down.
 - **`rtcWakeup` must be set again on every `readyToSuspend`.** At the moment of suspend powerd sets its own alarm (about 24 h) and replaces an older value (syslog: "setting rtc wakeup time: secs = 85796").
 - **`deferSuspend` only works in the `readyToSuspend` state.** In `screenSaver` it fails with `lipcPropErrInvalidState`.
 - **Wi-Fi while asleep:** after an RTC wake-up, wifid stays at `cmState=NA` and ignores `ensureConnection` and `wifid enable`. Doing it by hand works:

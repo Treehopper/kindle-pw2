@@ -2,7 +2,9 @@
 # Weather screensaver for Kindle PW2 (firmware 5.12).
 # Draws weather.png over the stock sleep screen and wakes the Kindle every INTERVAL_MIN to refresh it.
 # While online it also runs the Dropbox book sync (dropbox/sync.sh), if installed.
-# Settings: weather/config on the USB drive. Turn off: create weather/DISABLED and restart.
+# Settings: weather/config on the USB drive.
+# Turn off: create weather/DISABLED (file or folder, e.g. via KOReader's file browser) and restart.
+# Runs from a copy in /var/tmp (see weather-screensaver.conf), so the USB drive stays unmountable.
 
 DIR=/mnt/us/weather
 IMG=$DIR/weather.png
@@ -31,7 +33,9 @@ load_config() {
 }
 
 powerd_state() { lipc-get-prop com.lab126.powerd state 2>/dev/null; }
-asleep() { [ "$(powerd_state)" = "screenSaver" ]; }
+# "asleep" = screensaver up, including the phase where powerd is getting ready to suspend
+# (that's when a timed refresh runs and deferSuspend keeps the Kindle awake)
+asleep() { case "$(powerd_state)" in screenSaver|readyToSuspend|suspending) return 0 ;; esac; return 1; }
 airplane_mode() { [ "$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)" = "0" ]; }
 wifi_up() { [ "$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)" = "CONNECTED" ]; }
 wpa_connected() { wpa_cli -i wlan0 status 2>/dev/null | grep -q "^wpa_state=COMPLETED"; }
@@ -59,7 +63,10 @@ draw() {
 	log "drawn ($status)"
 }
 
-run_sync() { [ -f "$SYNC" ] && /bin/sh "$SYNC" --quiet; }
+# $1 = --quick on timed wake-ups (books only, time-limited); full sync when going to sleep with Wi-Fi
+run_sync() { [ -f "$SYNC" ] && /bin/sh "$SYNC" --quiet $1; }
+# a refresh/sync is running (flag younger than 30 min; an older one is stale)
+busy() { [ -f "$BUSY" ] && [ $(( $(date +%s) - $(date -r "$BUSY" +%s 2>/dev/null || echo 0) )) -lt 1800 ]; }
 
 hour_in_quiet() { # hour_in_quiet <hour>
 	[ "$QUIET_FROM" = "$QUIET_TO" ] && return 1
@@ -105,7 +112,7 @@ refresh() {
 	if [ $online -eq 1 ]; then
 		download; rc=$?
 		if [ $rc -eq 1 ]; then draw "kein Download"; else draw; fi
-		run_sync
+		run_sync --quick
 	else
 		draw "kein WLAN"
 	fi
@@ -138,11 +145,11 @@ while read -r event rest; do
 			rm -f "$ARMED"
 			sleep 3
 			draw
-			if wifi_up && [ ! -f "$BUSY" ]; then touch "$BUSY"; refresh_online & fi
+			if wifi_up && ! busy; then touch "$BUSY"; refresh_online & fi
 			;;
 		readyToSuspend)
-			# keep the Kindle awake while a background refresh/sync is still running (max. 10 min)
-			if [ -f "$BUSY" ] && [ $(( $(date +%s) - $(date -r "$BUSY" +%s 2>/dev/null || echo 0) )) -lt 600 ]; then
+			# keep the Kindle awake while a background refresh/sync is still running (max. 30 min)
+			if busy; then
 				lipc-set-prop -i com.lab126.powerd deferSuspend 10 2>>"$LOG"
 				continue
 			fi
@@ -161,7 +168,7 @@ while read -r event rest; do
 			sleep 2
 			asleep || continue
 			if in_quiet_hours || airplane_mode || [ "$INTERVAL_MIN" -le 0 ]; then continue; fi
-			if [ ! -f "$BUSY" ]; then touch "$BUSY"; refresh & fi
+			if ! busy; then touch "$BUSY"; refresh & fi
 			;;
 		outOfScreenSaver)
 			rm -f "$ARMED"

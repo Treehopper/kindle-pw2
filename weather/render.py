@@ -84,8 +84,11 @@ def ice_estimate(fc, now):
         if t < now - timedelta(hours=12) or t > now + timedelta(hours=24):
             continue
         temp, ground = h["temperature_2m"][i], h["soil_temperature_0cm"][i]
-        precip, rh, code = h["precipitation"][i] or 0, h["relative_humidity_2m"][i], h["weather_code"][i]
-        cold = min(temp, ground if ground is not None else temp) <= 0.5
+        precip, rh, code = h["precipitation"][i] or 0, h["relative_humidity_2m"][i] or 0, h["weather_code"][i]
+        known = [v for v in (temp, ground) if v is not None]
+        if not known:
+            continue  # no data for this hour
+        cold = min(known) <= 0.5
         if t < now:
             recent_wet = recent_wet or precip > 0.1
             continue
@@ -115,11 +118,37 @@ def font(size, bold=False):
     return ImageFont.load_default(size)
 
 
+# --- None-safe formatting (a missing value shows "–" instead of crashing the whole render) ---
+def deg(v):
+    return "–" if v is None else f"{round(v)}°"
+
+
+def pct(v):
+    return f"{0 if v is None else round(v)} %"
+
+
+def ival(v):
+    return "–" if v is None else str(round(v))
+
+
+def fit(draw, text, size, bold, width, min_size=None):
+    """Font that makes text fit into width (shrinking down to min_size), and the text, cut with … if needed."""
+    min_size = min_size or max(12, int(size * 0.7))
+    for s in range(size, min_size - 1, -1):
+        f = font(s, bold)
+        if draw.textlength(text, font=f) <= width:
+            return f, text
+    f = font(min_size, bold)
+    while text and draw.textlength(text + "…", font=f) > width:
+        text = text[:-1]
+    return f, text.rstrip() + "…"
+
+
 def wrap(draw, text, fnt, width):
     lines, line = [], ""
     for word in text.split():
         trial = f"{line} {word}".strip()
-        if draw.textlength(trial, font=fnt) <= width:
+        if draw.textlength(trial, font=fnt) <= width or not line:
             line = trial
         else:
             lines.append(line)
@@ -130,8 +159,23 @@ def wrap(draw, text, fnt, width):
 
 
 def fmt_time(iso):
+    if not iso:
+        return None
     t = datetime.fromisoformat(iso).astimezone(TZ)
     return f"{TAGE_KURZ[t.weekday()]} {t:%H:%M}"
+
+
+def period(a):
+    start, end = fmt_time(a.get("onset")), fmt_time(a.get("expires"))
+    if start and end:
+        return f"{start} – {end}"
+    if start:
+        return f"ab {start}, bis auf Weiteres"
+    return f"bis {end}" if end else "bis auf Weiteres"
+
+
+# vertical space the hourly + daily forecast and the footer need at the bottom of the screen
+BOTTOM_RESERVED = 46 + 100 + 16 + 3 * 44 + 80
 
 
 def render(fc, alerts, out):
@@ -151,41 +195,62 @@ def render(fc, alerts, out):
     y += 20
 
     # Current conditions
-    cur = fc["current"]
-    temp = f"{round(cur['temperature_2m'])}°"
+    cur = fc.get("current") or {}
+    temp = deg(cur.get("temperature_2m"))
     f_big = font(150, True)
     d.text((MARGIN - 6, y - 20), temp, font=f_big, fill=0)
     x2 = MARGIN + d.textlength(temp, font=f_big) + 24
-    d.text((x2, y + 8), WMO.get(cur["weather_code"], "–"), font=font(38, True), fill=0)
-    d.text((x2, y + 60), f"Gefühlt {round(cur['apparent_temperature'])}°", font=font(28), fill=40)
-    d.text((x2, y + 96), f"Wind {round(cur['wind_speed_10m'])} km/h · Feuchte {cur['relative_humidity_2m']} %",
-           font=font(24), fill=40)
-    today = fc["daily"]
-    d.text((x2, y + 130), f"Heute {round(today['temperature_2m_min'][0])}° / {round(today['temperature_2m_max'][0])}°",
-           font=font(24), fill=40)
+    right = W - MARGIN - x2
+    for text, size, bold, fill, dy in [
+        (WMO.get(cur.get("weather_code"), "–"), 38, True, 0, 8),
+        (f"Gefühlt {deg(cur.get('apparent_temperature'))}", 28, False, 40, 60),
+        (f"Wind {ival(cur.get('wind_speed_10m'))} km/h · Feuchte {pct(cur.get('relative_humidity_2m'))}", 24, False, 40, 96),
+        (f"Heute {deg((fc['daily'].get('temperature_2m_min') or [None])[0])} / "
+         f"{deg((fc['daily'].get('temperature_2m_max') or [None])[0])}", 24, False, 40, 130),
+    ]:
+        f, t = fit(d, text, size, bold, right)
+        d.text((x2, y + dy), t, font=f, fill=fill)
     y += 190
 
-    # Ice / frost box
+    # Ice / frost box. Its height is capped so the forecast below always stays on screen.
+    max_bottom = H - BOTTOM_RESERVED
     ice_alerts = [a for a in (alerts or []) if is_ice_alert(a)]
     other_alerts = [a for a in (alerts or []) if not is_ice_alert(a)]
     level, reason = ice_estimate(fc, now)
-    f_box_t, f_box = font(34, True), font(24)
+    f_box_t, f_box, f_box_b = font(34, True), font(24), font(26, True)
+    text_w = inner - 40
     if ice_alerts or level == 2:
         lines = []
         for a in ice_alerts:
-            lines.append((a.get("headline_de") or a.get("event_de") or "Warnung", True))
-            lines.append((f"{fmt_time(a['onset'])} – {fmt_time(a['expires'])}", False))
-            desc = (a.get("description_de") or "").split("\n")[0]
-            if desc:
-                lines.extend((l, False) for l in wrap(d, desc, f_box, inner - 40))
+            try:
+                f, head = fit(d, a.get("headline_de") or a.get("event_de") or "Warnung", 26, True, text_w)
+                lines.append((head, True))
+                lines.append((period(a), False))
+                desc = (a.get("description_de") or "").split("\n")[0]
+                if desc:
+                    lines.extend((l, False) for l in wrap(d, desc, f_box, text_w)[:2])
+            except Exception as e:  # one odd warning must not break the whole image
+                print(f"warning: skipped alert: {e}", file=sys.stderr)
         if level == 2:
-            lines.extend((l, False) for l in wrap(d, f"Eigene Einschätzung: {reason}", f_box, inner - 40))
-        box_h = 70 + sum(34 if b else 30 for _, b in lines) + 10
+            lines.extend((l, False) for l in wrap(d, f"Eigene Einschätzung: {reason}", f_box, text_w)[:2])
+        # drop lines that don't fit, and say so
+        avail = max_bottom - y - 20 - 76
+        used, kept = 0, []
+        for text, bold in lines:
+            hgt = 34 if bold else 30
+            if used + hgt > avail - 30:
+                kept.append(("… weitere Hinweise gekürzt", False))
+                used += 30
+                break
+            kept.append((text, bold))
+            used += hgt
+        box_h = 76 + used
         d.rectangle((MARGIN, y, W - MARGIN, y + box_h), fill=0)
         d.text((MARGIN + 20, y + 16), "⚠ GLÄTTE / FROST", font=f_box_t, fill=255)
         ty = y + 66
-        for text, bold in lines:
-            d.text((MARGIN + 20, ty), text, font=font(26, True) if bold else f_box, fill=255)
+        for text, bold in kept:
+            fnt, t = fit(d, text, 26 if bold else 24, bold, text_w)
+            d.text((MARGIN + 20, ty), t, font=fnt, fill=255)
             ty += 34 if bold else 30
         y += box_h + 20
     else:
@@ -194,21 +259,30 @@ def render(fc, alerts, out):
         title = "Keine Glättewarnung" if alerts is not None else "Warnungen nicht abrufbar"
         d.text((MARGIN + 20, y + 16), title, font=f_box_t, fill=0)
         if level == 1:
-            d.text((MARGIN + 20, y + 60), wrap(d, f"Vorsicht: {reason}", f_box, inner - 40)[0], font=f_box, fill=0)
+            f, t = fit(d, f"Vorsicht: {reason}", 24, False, text_w)
+            d.text((MARGIN + 20, y + 60), t, font=f, fill=0)
         y += box_h + 20
 
-    for a in other_alerts[:2]:
-        d.text((MARGIN, y), f"⚠ {a.get('headline_de') or a.get('event_de')}", font=font(24, True), fill=0)
-        y += 30
-        d.text((MARGIN + 28, y), f"{fmt_time(a['onset'])} – {fmt_time(a['expires'])}", font=font(22), fill=60)
-        y += 36
+    # other warnings (storm, rain, ...), only as many as fit
+    for a in other_alerts:
+        if y + 66 > max_bottom:
+            break
+        try:
+            f, t = fit(d, f"⚠ {a.get('headline_de') or a.get('event_de') or 'Warnung'}", 24, True, inner)
+            d.text((MARGIN, y), t, font=f, fill=0)
+            f, t = fit(d, period(a), 22, False, inner - 28)
+            d.text((MARGIN + 28, y + 30), t, font=f, fill=60)
+            y += 66
+        except Exception as e:
+            print(f"warning: skipped alert: {e}", file=sys.stderr)
 
-    # Next hours
-    y += 6
+    # Next hours (always starts by max_bottom, so it can't be pushed off screen)
+    y = min(y, max_bottom) + 6
     d.text((MARGIN, y), "Nächste Stunden", font=font(26, True), fill=0)
     y += 40
     h = fc["hourly"]
-    start = next(i for i, t in enumerate(h["time"]) if datetime.fromisoformat(t).replace(tzinfo=TZ) >= now.replace(minute=0, second=0, microsecond=0))
+    hour_now = now.replace(minute=0, second=0, microsecond=0)
+    start = next((i for i, t in enumerate(h["time"]) if datetime.fromisoformat(t).replace(tzinfo=TZ) >= hour_now), 0)
     cols = 8
     cw = inner / cols
     for c in range(cols):
@@ -218,8 +292,8 @@ def render(fc, alerts, out):
         cx = MARGIN + c * cw + cw / 2
         for text, fnt, fill, dy in [
             (datetime.fromisoformat(h["time"][i]).strftime("%H"), font(22), 60, 0),
-            (f"{round(h['temperature_2m'][i])}°", font(30, True), 0, 28),
-            (f"{h['precipitation_probability'][i] or 0} %", font(20), 60, 68),
+            (deg(h["temperature_2m"][i]), font(30, True), 0, 28),
+            (pct(h["precipitation_probability"][i]), font(20), 60, 68),
         ]:
             d.text((cx - d.textlength(text, font=fnt) / 2, y + dy), text, font=fnt, fill=fill)
     y += 100
@@ -228,18 +302,21 @@ def render(fc, alerts, out):
 
     # Next days (one line each: day, condition + rain chance, min/max)
     days = fc["daily"]
-    f_day, f_day_b, f_rain = font(26), font(26, True), font(22)
+    f_day_b, f_rain = font(26, True), font(22)
     for i in range(1, min(4, len(days["time"]))):
         if y > H - 120:
             break
         name = TAGE[datetime.fromisoformat(days["time"][i]).weekday()]
         d.text((MARGIN, y), name, font=f_day_b, fill=0)
-        cond = WMO.get(days["weather_code"][i], "–")
-        d.text((MARGIN + 195, y), cond, font=f_day, fill=0)
-        rain = f"{days['precipitation_probability_max'][i] or 0} %"
-        d.text((MARGIN + 195 + d.textlength(cond, font=f_day) + 12, y + 4), rain, font=f_rain, fill=90)
-        temps = f"{round(days['temperature_2m_min'][i])}° / {round(days['temperature_2m_max'][i])}°"
-        d.text((W - MARGIN - d.textlength(temps, font=f_day_b), y), temps, font=f_day_b, fill=0)
+        temps = f"{deg(days['temperature_2m_min'][i])} / {deg(days['temperature_2m_max'][i])}"
+        tw = d.textlength(temps, font=f_day_b)
+        d.text((W - MARGIN - tw, y), temps, font=f_day_b, fill=0)
+        rain = pct(days["precipitation_probability_max"][i])
+        rw = d.textlength(rain, font=f_rain)
+        cond_w = (W - MARGIN - tw - 16) - (MARGIN + 195) - rw - 12
+        f, cond = fit(d, WMO.get(days["weather_code"][i], "–"), 26, False, cond_w)
+        d.text((MARGIN + 195, y), cond, font=f, fill=0)
+        d.text((MARGIN + 195 + d.textlength(cond, font=f) + 12, y + 4), rain, font=f_rain, fill=90)
         y += 44
 
     # Footer

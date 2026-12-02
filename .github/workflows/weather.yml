@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false   # never cancel a Pages deploy halfway
 
 jobs:
   render:
@@ -43,7 +43,7 @@ jobs:
         uses: actions/deploy-pages@v4
       - name: Keep the schedule alive
         # GitHub disables schedules after 60 days without repo activity; re-enabling resets that
-        if: github.event_name == 'schedule'
+        if: always() && github.event_name == 'schedule'   # also when rendering failed
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable" || true
