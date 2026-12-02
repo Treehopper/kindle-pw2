@@ -41,4 +41,9 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
-      - uses: gautamkrishnar/keepalive-workflow@v2
+      - name: Keep the schedule alive
+        # GitHub disables schedules after 60 days without repo activity; re-enabling resets that
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable" || true
