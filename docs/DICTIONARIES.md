@@ -8,7 +8,7 @@ The Dropbox app folder is `Dropbox/Apps/<app name>/` (here `kindle-pw2-books`). 
 
 ```
 Dropbox/Apps/kindle-pw2-books/
-├── Some Book.epub                          → documents/Dropbox/Some Book.epub
+├── Some Book.epub                          → documents/Some Book.epub
 └── Wörterbücher/
     ├── Eisenhorn-Namen/                    → koreader/data/dict/Eisenhorn-Namen/
     │   ├── eisenhorn.ifo
@@ -34,6 +34,7 @@ Dropbox/Apps/kindle-pw2-books/
 |---|---|---|
 | New in Dropbox | downloaded | downloaded or unpacked |
 | Changed in Dropbox | downloaded again | replaced. An archive's old folder is **deleted completely first**, so no leftovers remain. |
+| Name already taken on the Kindle by a book that didn't come from the sync | **skipped**, never overwritten | – |
 | Deleted in Dropbox | **kept** on the Kindle | **removed** from the Kindle, along with folders that end up empty |
 | File types | `epub pdf mobi azw fb2 txt cbz djvu` | all |
 

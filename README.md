@@ -191,7 +191,8 @@ Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open. So books f
 - **Login:** PKCE, so only the app key is needed and no app secret. Open `https://www.dropbox.com/oauth2/authorize?client_id=<APP_KEY>&response_type=code&token_access_type=offline&code_challenge=<S256 challenge>&code_challenge_method=S256`, then exchange the code at `https://api.dropboxapi.com/oauth2/token` together with `code_verifier` for a refresh token.
 - **On the Kindle:** [`kindle-files/dropbox/sync.sh`](kindle-files/dropbox/sync.sh) goes into `dropbox/`, together with a `dropbox/config` holding `APP_KEY` and `REFRESH_TOKEN` (see [`config.example`](kindle-files/dropbox/config.example)). **That file is private and is never committed.** It needs `jq` from USBNetwork.
 - **Where things go:**
-  - books (`epub pdf mobi azw fb2 txt cbz djvu`) → `documents/Dropbox/`. The stock UI on the PW2 ignores EPUBs, so there are no duplicates there.
+  - books (`epub pdf mobi azw fb2 txt cbz djvu`) → straight into `documents/`, next to the other books. Dropbox subfolders are kept (`Series/Volume 1.epub` → `documents/Series/Volume 1.epub`). The stock UI on the PW2 ignores EPUBs, so there are no duplicates there.
+  - if `documents/` already has a different file with the same name that didn't come from the sync, it's **skipped and never overwritten**
   - everything under `Wörterbücher/` (or `dictionaries/`) → `koreader/data/dict/`. `.zip`, `.tar.gz`, `.tgz` and `.tar.bz2` are unpacked into their own folder, once per version. KOReader loads new dictionaries the next time it starts.
 - **When it syncs:**
   - automatically with every weather refresh, i.e. after each timed wake-up and whenever the Kindle goes to sleep with Wi-Fi on

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Dropbox -> Kindle sync for KOReader books and dictionaries (see README, step 9).
-# - Books (epub, pdf, ...) from the Dropbox app folder go to documents/Dropbox/.
+# - Books (epub, pdf, ...) from the Dropbox app folder go straight into documents/ (subfolders kept).
 #   They are only ever added or updated, never deleted.
 # - Everything under Wörterbücher/ (or dictionaries/) goes to koreader/data/dict/ and is MIRRORED:
 #   files and archives this script installed are updated when they change in Dropbox and removed
@@ -11,7 +11,7 @@
 # Usage: sync.sh [--quiet]   (without --quiet it shows the result at the bottom of the screen)
 
 DIR=${DROPBOX_DIR:-/mnt/us/dropbox}
-DEST=${DROPBOX_DEST:-/mnt/us/documents/Dropbox}
+DEST=${DROPBOX_DEST:-/mnt/us/documents}
 DICT=${DROPBOX_DICT:-/mnt/us/koreader/data/dict}
 CACHE=$DIR/cache
 STATE=$DIR/state.tsv   # kind<TAB>rev<TAB>local target   (kind: book | dictfile | dictarchive)
@@ -96,7 +96,7 @@ state_del() { awk -F"$TAB" -v t="$1" '$3!=t' "$STATE" > "$STATE.tmp"; mv -f "$ST
 
 SEEN=/tmp/dbx.$$.seen
 : > "$SEEN"
-new=0; dicts=0; removed=0; failed=0
+new=0; dicts=0; removed=0; failed=0; skipped=0
 
 while IFS="$TAB" read -r id size rev path lower; do
 	[ -n "$id" ] || continue
@@ -138,9 +138,12 @@ while IFS="$TAB" read -r id size rev path lower; do
 		case " $EXTS " in *" $ext "*) ;; *) continue ;; esac
 		target="$DEST$path"
 		[ "$(state_rev "$target")" = "$rev" ] && [ -f "$target" ] && continue
-		# books that were copied by an older version of this script (no rev yet): keep if same size
-		if [ -z "$(state_rev "$target")" ] && [ -f "$target" ] && [ "$(wc -c < "$target")" -eq "$size" ]; then
-			state_set book "$rev" "$target"; continue
+		# a file of the same name that this script didn't install: identical size -> adopt it,
+		# otherwise leave it alone (never overwrite the user's own books)
+		if [ -z "$(state_rev "$target")" ] && [ -f "$target" ]; then
+			if [ "$(wc -c < "$target")" -eq "$size" ]; then state_set book "$rev" "$target"
+			else skipped=$((skipped + 1)); log "skipped $path: a different file with this name already exists"; fi
+			continue
 		fi
 		if fetch "$id" "$size" "$target"; then
 			state_set book "$rev" "$target"; new=$((new + 1)); log "downloaded $path"
@@ -168,5 +171,6 @@ msg="Dropbox:"
 [ "$removed" -gt 0 ] && msg="$msg $removed Wörterbuch-Dateien entfernt"
 { [ $dicts -gt 0 ] || [ "$removed" -gt 0 ]; } && msg="$msg (KOReader neu starten)"
 [ $failed -gt 0 ] && msg="$msg $failed fehlgeschlagen"
+[ $skipped -gt 0 ] && msg="$msg $skipped übersprungen (Name existiert)"
 [ "$msg" = "Dropbox:" ] && msg="Dropbox: nichts Neues"
 say "$msg"
