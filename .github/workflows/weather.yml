@@ -2,7 +2,7 @@ name: Weather screensaver
 
 on:
   schedule:
-    - cron: "7 * * * *"   # hourly (GitHub may delay scheduled runs)
+    - cron: "17,47 * * * *"   # every 30 min (GitHub may delay or skip scheduled runs)
   workflow_dispatch:
   push:
     branches: [main]
