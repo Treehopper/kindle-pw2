@@ -2,8 +2,8 @@ name: Weather screensaver
 
 on:
   schedule:
-    - cron: "17,47 * * * *"   # every 30 min (GitHub may delay or skip scheduled runs)
-  workflow_dispatch:
+    - cron: "17,47 * * * *"   # fallback only: GitHub never fired this schedule for this repo (see README)
+  workflow_dispatch:   # main trigger: the Kindle requests a fresh render before downloading
   push:
     branches: [main]
     paths: ["weather/**", ".github/workflows/weather.yml"]
@@ -12,7 +12,6 @@ permissions:
   contents: read
   pages: write
   id-token: write
-  actions: write   # keepalive: re-enables the schedule before GitHub's 60-day inactivity cut-off
 
 concurrency:
   group: pages
@@ -31,6 +30,7 @@ jobs:
           python-version: "3.12"
       - run: pip install pillow
       - run: python weather/render.py site/weather.png
+      - run: date +%s > site/stamp.txt   # render time, so the Kindle can tell how old the image is
       - run: |
           cat > site/index.html <<'HTML'
           <!doctype html><meta charset="utf-8"><title>Kindle weather</title>
@@ -41,9 +41,3 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
-      - name: Keep the schedule alive
-        # GitHub disables schedules after 60 days without repo activity; re-enabling resets that
-        if: always() && github.event_name == 'schedule'   # also when rendering failed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/weather.yml/enable" || true
