@@ -22,6 +22,7 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Step 8: Weather screensaver](#step-8-weather-screensaver)
   - [Step 9: Books and dictionaries from Dropbox](#step-9-books-and-dictionaries-from-dropbox)
   - [Step 10: Character dictionaries and tappable names](#step-10-character-dictionaries-and-tappable-names)
+  - [Step 11: Library cleanup (2026-12-04)](#step-11-library-cleanup-2026-12-04)
   - [Later](#later)
 - [Automation](#automation)
 - [Manual steps on the Kindle](#manual-steps-on-the-kindle)
@@ -245,6 +246,28 @@ For a book, a list of characters (name, spelling variants, short description) be
 - **Mac-side uploads** need a second Dropbox token with `files.content.write`. It stays on the Mac (`~/.config/kindle-dropbox/`); the Kindle keeps its read-only token.
 - The character data itself stays out of the repo (`work/`), because it's derived from the book.
 
+### Step 11: Library cleanup (2026-12-04)
+A one-off tidy-up of the books that were already on the Kindle. The scripts and logs live in `work/` and `dropbox/*.log` on the Kindle, because they contain book names.
+- **Converted `.azw3` removed:** the 62 DRM-free `.azw3` (plus one more found later) were deleted once their EPUBs had arrived from Dropbox. Stock-reader progress was carried over to KOReader (see Step 9). Only the Java EE handbook (DRM) is left as `.azw3`.
+- **Duplicates removed** (28 files):
+  - **rule:** keep the copy with reading progress; if equal, keep the EPUB
+  - Horus Heresy 06–24 kept as EPUB, with the AZW progress carried over and finished books marked as finished
+  - three copies of *Vulkan Lives* reduced to one
+  - *Sword & Sorcery* kept as AZW instead of MOBI or PDF
+  - samples deleted where the full book exists
+- **All samples deleted** (58 files and 14 leftover `.sdr` folders); they can be downloaded again from the Amazon account.
+- **KFX not converted:** all 47 were DRM-encrypted (`DRMION` header). They stay readable in the stock reader only.
+- **Clean file names** (KOReader shows file names):
+  - the title from the book's metadata; if that is junk, the file name without the `OceanofPDF` prefix, Amazon keys or underscores
+  - `:` becomes ` -`, because FAT doesn't allow it
+  - a series keeps its number in front, e.g. `Horus Heresy 06 - Descent of Angels.epub`
+- **Renaming without losing progress:**
+  - **KOReader:** rename the book's `.sdr` folder with it, and replace the old path in `koreader/settings.reader.lua` and `koreader/history.lua` (while KOReader is closed)
+  - **Stock-reader progress** doesn't survive a rename, so it was written into KOReader's `metadata.<ext>.lua` first
+- **Books that came through Dropbox** were renamed in Dropbox, not on the device. They were uploaded under the new name, with title and author fixed inside the EPUB (`ebook-meta -t … -a …`, so KOReader's detailed and cover views show them correctly), and the old name was deleted. On the Kindle, the old file and its `state.tsv` line were removed and the `.sdr` folder renamed before syncing. Otherwise the sync would download the old name again.
+
+**Naming new books:** put them into Dropbox already with a clean name, `Title.epub`, or `Series NN - Title.epub` for a series.
+
 ### Later
 - Calendar via an ICS link on the screensaver
 
@@ -322,7 +345,8 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 | Read EPUBs | Put them into the Dropbox app folder. They show up in KOReader after the next sync (every 3 h, when the Kindle goes to sleep with Wi-Fi on, or "Dropbox Sync" in the library). |
 | Add or update dictionaries | Put them into `Wörterbücher/` in the Dropbox app folder, sync, restart KOReader. See [docs/DICTIONARIES.md](docs/DICTIONARIES.md). |
 | Character dictionary for a new book | See [docs/CHARACTER-DICTIONARIES.md](docs/CHARACTER-DICTIONARIES.md) |
-| New books | EPUB into the Dropbox app folder, no email to Amazon, no converting |
+| New books | EPUB into the Dropbox app folder with a clean name (`Title.epub`, `Series NN - Title.epub`); no email to Amazon, no converting |
+| Old Send to Kindle documents keep coming back | They are stored in your Amazon account. Delete them on amazon.de under **Manage Content & Devices → Documents**. |
 | Amazon purchases | Read them in the stock reader. KOReader can't open AZW3/KFX. |
 | Change the weather refresh interval | Edit `INTERVAL_MIN` (and the quiet hours) in `weather/config` on the USB drive. It applies the next time the Kindle goes to sleep. |
 | Turn off the weather screensaver | Create `weather/DISABLED` (file or folder), restart |
@@ -362,6 +386,8 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
   - **DRM:** in that record, bytes 12–13 are the encryption type (`0` = none).
   - **Version:** at record offset `16 + 0x14` the MOBI header holds the file version: `6` means a combo file with a MOBI 7 part, `8` means KF8 only.
   - Result here: 63 of 64 `.azw3` files are DRM-free. The one with DRM is an Amazon purchase.
+- **KFX books are DRM-encrypted** (file starts with `\xeaDRMION\xee`; a DRM-free KFX would start with `CONT`). That applies to samples too. They can't be converted without removing DRM.
+- **Send to Kindle documents live on in the Amazon cloud:** a deleted personal document can be downloaded again by the stock UI (it happened with an `.azw3` a few hours after deleting it). Remove them in the Amazon account to get rid of them for good.
 - **Amazon file names:** `_<ASIN>` (a 10-character Amazon ID starting with `B0`) marks a purchase, `_sample` a sample, `-cdeKey_…` or a trailing 32-character key a personal document. Each book has a `.sdr` folder next to it holding reading position and highlights.
 
 ### Kindle system (firmware 5.12.2.2)
@@ -396,6 +422,7 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
   - Pages: the `github-pages` environment needs `main` as an allowed deployment branch.
   - The third-party action `gautamkrishnar/keepalive-workflow` is blocked by GitHub ("Repository access blocked"). Re-enabling the workflow with `gh api` does the same job.
   - Scheduled runs start late or are skipped at first on new repos.
+- **zsh gotcha:** never call a shell variable `path` in a zsh loop on the Mac. It is tied to `$PATH`, so every command after it is "not found".
 - **Dropbox:** with an *App folder* app and PKCE, the device only needs the app key and a refresh token; no app secret is stored anywhere.
 
 ## Notes and risks
