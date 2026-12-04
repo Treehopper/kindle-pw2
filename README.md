@@ -71,7 +71,9 @@ Jailbroken on 2026-12-02. Installed and tested:
 - USB drive mode still works while the weather job runs (it runs from a copy in `/var/tmp`)
 - KOReader autostart after boot; dictionaries; library shortcuts
 
-Next up: measure battery life with the weather screensaver (started 2026-12-02 22:00 at 100 %).
+Battery: 100 % → 92 % in about 43 hours with 3-hour wake-ups (about 4.5 % per day, roughly 3 weeks per charge).
+
+Next up: GitHub token on the Kindle for always-fresh weather (see Step 8).
 
 ## Goals
 
@@ -185,7 +187,9 @@ The stock UI can't change its default reader, so there are two helpers:
 - Data: [Open-Meteo](https://open-meteo.com) for the forecast, [Bright Sky](https://brightsky.dev) for DWD warnings. Neither needs an API key.
 - Location: Haar (48.1086, 11.7317). Change it with the `WEATHER_PLACE`, `WEATHER_LAT` and `WEATHER_LON` variables.
 - [`.github/workflows/weather.yml`](.github/workflows/weather.yml) renders the image every hour and publishes it with GitHub Pages at `https://<user>.github.io/<repo>/weather.png`, or under your custom domain if your GitHub account has one (here `https://www.hohenegger.eu/kindle-pw2/weather.png`). `URL` in `weather/config` on the Kindle must point to it
-- GitHub turns off scheduled workflows after 60 days without repo activity. The keepalive step prevents that.
+- **GitHub's own schedule is unreliable here:** in the first 36 hours it fired 0 times (the repo was created during a GitHub Actions outage on 2026-12-02), and later only about 2 of every 30 slots. So it is only a fallback.
+- **Main trigger: the Kindle itself.** Before downloading, it reads `stamp.txt` (the render time, published next to the image). If the image is older than `FRESH_MIN` (25 min), it starts the workflow through GitHub's API and waits up to 2.5 minutes for the new image. This needs `GITHUB_TOKEN` in `weather/config` on the Kindle: a fine-grained token limited to this repo with "Actions: Read and write". **Never commit it.** Without a token, the Kindle simply downloads whatever is there.
+- **Warning:** if the image is older than `STALE_MIN` (120 min), the status line says "Wetter veraltet (Stand 03.12. 16:20)".
 - Test locally: `pip install pillow && python weather/render.py weather.png`
 - **Kindle side:** [`kindle-files/weather/weather.sh`](kindle-files/weather/weather.sh), `udhcpc.sh` and `config` go into `weather/` on the USB drive, and [`kindle-files/etc-upstart/weather-screensaver.conf`](kindle-files/etc-upstart/weather-screensaver.conf) into `/etc/upstart/`
   - Listens for power events (`lipc-wait-event`). When the Kindle goes to sleep, it draws `weather.png` over the stock sleep screen with `eips`.
@@ -207,6 +211,7 @@ The stock UI can't change its default reader, so there are two helpers:
 ### Step 9: Books and dictionaries from Dropbox
 **This is the normal way new books get onto the Kindle.** Send to Kindle converts EPUBs to AZW3/KF8, which KOReader can't open, so it isn't used any more. Books from Dropbox stay EPUB.
 - **Old books:** the 62 DRM-free `.azw3` books that were already on the Kindle were converted once with Calibre and put into Dropbox (2026-12-02). New books don't need converting.
+- **Reading progress carried over** (2026-12-04): the stock reader keeps the progress of each book in percent in `/var/local/cc.db` (table `Entries`, columns `p_location` and `p_percentFinished`). For each converted book without KOReader progress, a `<book>.sdr/metadata.epub.lua` with `last_percent` was written; KOReader opens the EPUB at that percentage. That's approximate: exact positions can't be translated between the formats. Then the `.azw3` and its stock `.sdr` were deleted (62 books, progress for 31).
 - **Dropbox app:** create one at https://www.dropbox.com/developers/apps with **Scoped access → App folder** and the permissions `files.metadata.read` and `files.content.read`. The Kindle can then only read `Dropbox/Apps/<app name>/`.
 - **Login:** PKCE, so only the app key is needed and no app secret. Open `https://www.dropbox.com/oauth2/authorize?client_id=<APP_KEY>&response_type=code&token_access_type=offline&code_challenge=<S256 challenge>&code_challenge_method=S256`, then exchange the code at `https://api.dropboxapi.com/oauth2/token` together with `code_verifier` for a refresh token.
 - **On the Kindle:** [`kindle-files/dropbox/sync.sh`](kindle-files/dropbox/sync.sh) goes into `dropbox/`, together with a `dropbox/config` holding `APP_KEY` and `REFRESH_TOKEN` (see [`config.example`](kindle-files/dropbox/config.example)). **That file is private and is never committed.** It needs `jq` from USBNetwork.
@@ -378,6 +383,9 @@ Things found out along the way, most of them by testing on this PW2 (firmware 5.
 - **`/var/log/messages` rotates after a few hundred lines,** so read it right after a test
 - **Drawing:** `eips -f -g image.png` (full refresh) and FBInk for text (`fbink -q -m -y -2 "…"`). Both are present after the jailbreak (`/mnt/us/libkh/bin/fbink`).
 - **Tools after USBNetwork:** `curl` with TLS 1.2 (HTTPS to GitHub Pages and Dropbox works), and `jq` in `/mnt/us/usbnet/bin/`
+- **Reading the stock library database** (`/var/local/cc.db`) while the UI is running can fail with "database is locked", especially right after deleting books (the UI re-indexes). Read everything first, then delete, or use a copy from the backup.
+- **Umlauts in file names:** files copied to the Mac (rsync/APFS) may carry decomposed umlauts (NFD), while the Kindle stores composed ones (NFC). Normalise to NFC (`unicodedata.normalize`) before matching names on the device.
+- **A `.sdr` folder next to a book can be the stock reader's** (`.azw3f`/`.azw3r` files) or KOReader's (`metadata.<ext>.lua`). If an EPUB has the same base name as the old `.azw3`, both share the folder name, so check for `metadata.epub.lua` itself.
 - **USB problems** were twice a cable that wasn't fully plugged in. macOS keeps the "RNDIS/Ethernet Gadget" network service even when no Kindle is connected, so check with `system_profiler SPUSBDataType` instead.
 
 ### Tools and sources

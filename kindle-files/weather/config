@@ -15,3 +15,13 @@ QUIET_TO=5
 
 # Seconds to wait for Wi-Fi after waking up
 WIFI_WAIT=45
+
+# Fresh weather: the Kindle asks GitHub to render a new image before downloading
+# (GitHub's own schedule doesn't fire for this repo). Fine-grained token limited to the repo,
+# permission "Actions: Read and write". Keep this file private - never commit a token.
+GITHUB_REPO="Treehopper/kindle-pw2"
+GITHUB_TOKEN=""
+# only request a render if the published image is older than this (minutes)
+FRESH_MIN=25
+# show "Wetter veraltet" in the status line if the image is older than this (minutes)
+STALE_MIN=120

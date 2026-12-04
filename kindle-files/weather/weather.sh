@@ -27,6 +27,7 @@ num() { n=$(echo "$1" | sed 's/^0*//'); echo "${n:-0}"; }
 
 load_config() {
 	URL=""; INTERVAL_MIN=180; QUIET_FROM=23; QUIET_TO=5; WIFI_WAIT=45
+	GITHUB_TOKEN=""; GITHUB_REPO=""; FRESH_MIN=25; STALE_MIN=120
 	[ -f "$DIR/config" ] && . "$DIR/config"
 	INTERVAL_MIN=$(num "$INTERVAL_MIN"); QUIET_FROM=$(num "$QUIET_FROM")
 	QUIET_TO=$(num "$QUIET_TO"); WIFI_WAIT=$(num "$WIFI_WAIT")
@@ -39,6 +40,38 @@ asleep() { case "$(powerd_state)" in screenSaver|readyToSuspend|suspending) retu
 airplane_mode() { [ "$(lipc-get-prop com.lab126.cmd wirelessEnable 2>/dev/null)" = "0" ]; }
 wifi_up() { [ "$(lipc-get-prop com.lab126.wifid cmState 2>/dev/null)" = "CONNECTED" ]; }
 wpa_connected() { wpa_cli -i wlan0 status 2>/dev/null | grep -q "^wpa_state=COMPLETED"; }
+
+# render time of the published image (stamp.txt next to it), as epoch seconds
+image_stamp() { curl -fsS -m 15 "${URL%/*}/stamp.txt" 2>/dev/null | tr -dc '0-9'; }
+
+# Ask GitHub to render a fresh image if the published one is older than FRESH_MIN minutes,
+# and wait (up to ~2.5 min) until the new one is online. Needs GITHUB_TOKEN + GITHUB_REPO in config.
+ensure_fresh() {
+	[ -n "$GITHUB_TOKEN" ] && [ -n "$GITHUB_REPO" ] || return 0
+	old=$(image_stamp); [ -n "$old" ] || old=0
+	[ $(( $(date +%s) - old )) -lt $((FRESH_MIN * 60)) ] && return 0
+	# token via stdin (-K -), so it never shows up in the process list
+	code=$(printf 'header = "Authorization: Bearer %s"\n' "$GITHUB_TOKEN" | curl -sS -m 20 -K - -o /dev/null -w '%{http_code}' \
+		-X POST -H "Accept: application/vnd.github+json" -d '{"ref":"main"}' \
+		"https://api.github.com/repos/$GITHUB_REPO/actions/workflows/weather.yml/dispatches" 2>>"$LOG")
+	if [ "$code" != "204" ]; then log "render request failed (HTTP $code)"; return 1; fi
+	log "render requested"
+	i=0
+	while [ $i -lt 15 ]; do
+		sleep 10; i=$((i + 1))
+		new=$(image_stamp)
+		[ -n "$new" ] && [ "$new" -gt "$old" ] && { log "fresh image after $((i * 10))s"; return 0; }
+	done
+	log "no fresh image after 150s"; return 1
+}
+
+# warning for the status line if the image is older than STALE_MIN minutes
+stale_note() {
+	st=$(image_stamp)
+	[ -n "$st" ] || return 0
+	age=$(( ($(date +%s) - st) / 60 ))
+	[ "$age" -ge "$STALE_MIN" ] && echo "Wetter veraltet (Stand $(date -d "@$st" '+%d.%m. %H:%M' 2>/dev/null))"
+}
 
 download() {
 	[ -n "$URL" ] || return 1
@@ -101,7 +134,9 @@ refresh() {
 		wpa_cli -i wlan0 reconnect >/dev/null 2>&1
 		i=0
 		while [ $i -lt "$WIFI_WAIT" ] && ! wpa_connected; do sleep 1; i=$((i + 1)); done
-		if wpa_connected && busybox udhcpc -i wlan0 -q -n -t 5 -T 3 -s "$DIR/udhcpc.sh" >/dev/null 2>&1; then
+		# DHCP occasionally fails right after associating; one retry after 3 s
+		if wpa_connected && { busybox udhcpc -i wlan0 -q -n -t 5 -T 3 -s "$DIR/udhcpc.sh" >/dev/null 2>&1 ||
+			{ sleep 3; busybox udhcpc -i wlan0 -q -n -t 5 -T 3 -s "$DIR/udhcpc.sh" >/dev/null 2>&1; }; }; then
 			online=1; log "Wi-Fi after ${i}s"
 		else
 			online=0; log "no Wi-Fi after ${i}s"
@@ -110,8 +145,9 @@ refresh() {
 		online=1
 	fi
 	if [ $online -eq 1 ]; then
+		ensure_fresh
 		download; rc=$?
-		if [ $rc -eq 1 ]; then draw "kein Download"; else draw; fi
+		if [ $rc -eq 1 ]; then draw "kein Download"; else draw "$(stale_note)"; fi
 		run_sync --quick
 	else
 		draw "kein WLAN"
@@ -128,7 +164,8 @@ refresh() {
 
 # after going to sleep with Wi-Fi still up: fetch a fresh image and sync books in the background
 refresh_online() {
-	download && draw
+	ensure_fresh
+	download && draw "$(stale_note)"
 	run_sync
 	rm -f "$BUSY"
 }
