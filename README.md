@@ -23,6 +23,7 @@ Turning an old Kindle Paperwhite into a customised e-reader with extra info on w
   - [Step 9: Books and dictionaries from Dropbox](#step-9-books-and-dictionaries-from-dropbox)
   - [Step 10: Character dictionaries and tappable names](#step-10-character-dictionaries-and-tappable-names)
   - [Step 11: Library cleanup (2026-12-04)](#step-11-library-cleanup-2026-12-04)
+  - [Step 12: KOReader reading style](#step-12-koreader-reading-style)
   - [Later](#later)
 - [Automation](#automation)
 - [Manual steps on the Kindle](#manual-steps-on-the-kindle)
@@ -268,6 +269,27 @@ A one-off tidy-up of the books that were already on the Kindle. The scripts and 
 
 **Naming new books:** put them into Dropbox already with a clean name, `Title.epub`, or `Series NN - Title.epub` for a series.
 
+### Step 12: KOReader reading style
+These are the reading preferences (2026-12-05, "much better" than the defaults). They aim for the look of the Kindle's own reader.
+
+| Setting | Value | KOReader default | Key in `koreader/settings.reader.lua` |
+|---|---|---|---|
+| Font | **Bookerly** (the Kindle's own font) | Noto Serif | `["cre_font"] = "Bookerly"` |
+| Line spacing | **115 %** | 100 % | `["copt_line_spacing"] = 115` |
+| Word spacing | **large** | medium | `["copt_word_spacing"] = { [1] = 100, [2] = 90 }` |
+| Kerning | **best** | – | `["copt_font_kerning"] = 3` |
+| Progress bar in the status bar | **off** (page number and time stay) | on | `["disable_progress_bar"] = true` inside `["footer"]` |
+
+- **Font source:** KOReader's Kindle launcher already includes the system fonts (`EXT_FONT_DIR` in `koreader.sh` contains `/usr/java/lib/fonts`). Bookerly, Caecilia, Baskerville and Palatino are available without copying anything. Extra fonts can go into `fonts/` on the USB drive (`/mnt/us/fonts`).
+- **Changing it on the device:** tap the bottom edge, then **Aa** (font, size, line spacing, word spacing, margins); long-press a value and choose "Set as default" to keep it for all books. The status bar is under the top menu → ⚙ → **Status bar**.
+- **Per-book overrides:** a book that was already opened keeps its own values in `<book>.sdr/metadata.<ext>.lua` (`font_face`, `copt_line_spacing`, `copt_word_spacing`, …), which win over the defaults. When changing the defaults by file, update or remove those keys in the books that have them: `grep -l copt_line_spacing /mnt/us/documents/*.sdr/metadata.*.lua`.
+- **Editing the files over SSH:**
+  - only while KOReader is closed (`ps w | grep reader.lua`); it rewrites its settings on exit
+  - make a backup first
+  - check each edited file with KOReader's own LuaJIT before putting it in place, because a broken `settings.reader.lua` stops KOReader from starting:
+    `cd /mnt/us/koreader && ./luajit -e 'assert(type(assert(loadfile("/tmp/settings.reader.lua"))())=="table")'`
+- The backups from 2026-12-05 are in `dropbox/style-backup/` on the Kindle.
+
 ### Later
 - Calendar via an ICS link on the screensaver
 
@@ -342,6 +364,7 @@ These can't be automated before the jailbreak, so they're done by hand. Always e
 
 | Task | How |
 |---|---|
+| Reading style (font, spacing) | Bookerly, 115 % line spacing, large word spacing, no progress bar. See [Step 12](#step-12-koreader-reading-style). Tap the bottom edge → **Aa** to adjust. |
 | Read EPUBs | Put them into the Dropbox app folder. They show up in KOReader after the next sync (every 3 h, when the Kindle goes to sleep with Wi-Fi on, or "Dropbox Sync" in the library). |
 | Add or update dictionaries | Put them into `Wörterbücher/` in the Dropbox app folder, sync, restart KOReader. See [docs/DICTIONARIES.md](docs/DICTIONARIES.md). |
 | Character dictionary for a new book | See [docs/CHARACTER-DICTIONARIES.md](docs/CHARACTER-DICTIONARIES.md) |
