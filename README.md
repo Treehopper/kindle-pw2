@@ -75,7 +75,7 @@ Jailbroken on 2026-12-02. Installed and tested:
 
 Battery: 100 % → 92 % in about 43 hours with 3-hour wake-ups (about 4.5 % per day, roughly 3 weeks per charge).
 
-Next up: GitHub token on the Kindle for always-fresh weather (see Step 8).
+Weather is kept fresh by the Kindle itself since 2026-12-05: a fine-grained token (repo `kindle-pw2` only, Actions read/write) is in `weather/config` on the Kindle and in `~/.config/kindle-weather/` on the Mac. It is never committed. Tested: the render request is answered with a new image in about 20 s, and the token can't write repo contents (HTTP 403). GitHub's own schedule fired only 3 times in the first 48 h and is just a fallback.
 
 ## Goals
 
